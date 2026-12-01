@@ -42,7 +42,7 @@ class LocalPaperEngine(context:Context) {
         if(tokenAddress.isBlank()) return Result.failure(IllegalArgumentException("Token address missing"))
         if(amountSol<=0 || amountSol>0.01) return Result.failure(IllegalArgumentException("Position size must be >0 and <=0.01 SOL"))
         if(price<=0 || !price.isFinite()) return Result.failure(IllegalArgumentException("Invalid entry price"))
-        val current=positions("OPEN")
+        if(dailyLossLimitReached()) return Result.failure(IllegalStateException("Daily paper loss limit reached (-25% of starting balance)"))\n        val current=positions("OPEN")
         if(current.size>=3) return Result.failure(IllegalStateException("Maximum 3 open paper positions"))
         if(current.any{it.tokenAddress==tokenAddress}) return Result.failure(IllegalStateException("Token already has an open position"))
         val id=UUID.randomUUID().toString();val now=System.currentTimeMillis()
@@ -92,6 +92,13 @@ class LocalPaperEngine(context:Context) {
     fun journalEvents():List<JournalEvent> {
         val c=db.readableDatabase.rawQuery("SELECT * FROM journal ORDER BY timestamp DESC LIMIT 200",null)
         return c.use { cursor -> buildList { while(cursor.moveToNext()) add(JournalEvent(cursor.getString(0),cursor.getStringOrNull(1),cursor.getString(2),cursor.getString(3),cursor.getString(4),cursor.getLong(5))) } }
+    }
+
+    private fun dailyLossLimitReached():Boolean {
+        val startOfDay=java.util.Calendar.getInstance().apply{set(java.util.Calendar.HOUR_OF_DAY,0);set(java.util.Calendar.MINUTE,0);set(java.util.Calendar.SECOND,0);set(java.util.Calendar.MILLISECOND,0)}.timeInMillis
+        val c=db.readableDatabase.rawQuery("SELECT COALESCE(SUM(realized_pnl_sol),0) FROM positions WHERE status='CLOSED' AND closed_at>=?",arrayOf(startOfDay.toString()))
+        val loss=c.use{if(it.moveToFirst())it.getDouble(0) else 0.0}
+        return loss<=-0.0025
     }
 
     fun stats():Triple<Int,Double,Double> {
