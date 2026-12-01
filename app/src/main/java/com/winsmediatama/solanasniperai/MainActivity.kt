@@ -59,7 +59,6 @@ private fun SniperRoot() {
     var botRunning by remember { mutableStateOf(false) }
     var paperMode by remember { mutableStateOf(true) }
     var scanCount by remember { mutableIntStateOf(0) }
-    var backendUrl by remember { mutableStateOf(BackendApi.baseUrl) }
     MaterialTheme(colorScheme = darkColorScheme(background=Night,surface=Panel,primary=Violet,secondary=Cyan)) {
         Scaffold(
             containerColor=Night,
@@ -84,11 +83,11 @@ private fun SniperRoot() {
             Box(Modifier.padding(padding).fillMaxSize()) {
                 when(screen) {
                     Screen.Dashboard -> Dashboard(botRunning,paperMode,scanCount,onToggle={botRunning=it},onScan={scanCount++},onNavigate={screen=it})
-                    Screen.Scanner -> Scanner(onScan={scanCount++},scanCount=scanCount,backendUrl=backendUrl)
+                    Screen.Scanner -> Scanner(onScan={scanCount++},scanCount=scanCount)
                     Screen.Signals -> Signals()
                     Screen.Positions -> Positions()
                     Screen.Journal -> Journal()
-                    Screen.Settings -> Settings(botRunning,paperMode,backendUrl,onRunning={botRunning=it},onPaper={paperMode=it},onBackendUrl={backendUrl=it;BackendApi.baseUrl=it})
+                    Screen.Settings -> Settings(botRunning,paperMode,onRunning={botRunning=it},onPaper={paperMode=it})
                 }
             }
         }
@@ -173,33 +172,31 @@ private fun BotControls(running:Boolean,onToggle:(Boolean)->Unit,onScan:()->Unit
 }
 
 @Composable
-private fun Scanner(onScan:()->Unit,scanCount:Int,backendUrl:String) {
+private fun Scanner(onScan:()->Unit,scanCount:Int) {
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    var liveTokens by remember { mutableStateOf<List<ApiToken>>(emptyList()) }
+    var liveTokens by remember { mutableStateOf<List<Token>>(emptyList()) }
     var scannedAt by remember { mutableStateOf<String?>(null) }
     LazyColumn(contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
-        item { Section("Market Scanner",if(liveTokens.isNotEmpty())"LIVE API" else "API SCANNER") }
-        item { Text("Backend: $backendUrl",color=Muted,fontSize=10.sp) }
+        item { Section("Market Scanner",if(liveTokens.isNotEmpty())"LIVE DATA" else "SOLANA MARKET") }
+        item { Text("Direct market-data connection · Android only · no backend server",color=Muted,fontSize=10.sp) }
         item {
             Button(onClick={
                 loading=true;error=null;onScan()
-                BackendApi.scan("SOL") { result ->
+                MarketApi.scanSolana { result ->
                     loading=false
                     result.onSuccess { liveTokens=it;scannedAt=java.text.SimpleDateFormat("HH:mm:ss",java.util.Locale.getDefault()).format(java.util.Date()) }
-                    result.onFailure { error=it.message ?: "Scanner request failed" }
+                    result.onFailure { error=it.message ?: "Market scan failed" }
                 }
             },enabled=!loading) {
                 Icon(Icons.Default.Refresh,contentDescription=null);Spacer(Modifier.width(5.dp))
-                Text(if(loading)"Scanning..." else "Scan live Solana pairs")
+                Text(if(loading)"Scanning..." else "Scan Solana market")
             }
         }
-        item { Text(if(scannedAt!=null)"Last scan: $scannedAt · request #$scanCount" else "No scan yet. Configure backend URL in Settings.",color=Muted,fontSize=10.sp) }
-        if(error!=null) item { Text("API error: $error",color=Red,fontSize=11.sp) }
-        if(liveTokens.isEmpty() && !loading) item { Text("No live results loaded. Scanner is not using demo tokens here.",color=Muted,fontSize=11.sp) }
-        items(liveTokens) { token ->
-            TokenCard(Token(token.symbol,token.name,token.score,token.price,token.move,token.liquidity,token.volume,token.signal))
-        }
+        item { Text(if(scannedAt!=null)"Last scan: $scannedAt · scan #$scanCount" else "Tap Scan to fetch live Solana market data.",color=Muted,fontSize=10.sp) }
+        if(error!=null) item { Text("Scan error: $error",color=Red,fontSize=11.sp) }
+        if(liveTokens.isEmpty() && !loading && error==null) item { Text("No candidates loaded yet.",color=Muted,fontSize=11.sp) }
+        items(liveTokens) { token -> TokenCard(token) }
         item { SafetyCard() }
     }
 }
@@ -215,26 +212,14 @@ private fun Signals() {
 
 @Composable
 private fun Positions() {
-    var monitoring by remember { mutableStateOf(false) }
-    var monitorMessage by remember { mutableStateOf<String?>(null) }
     LazyColumn(contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
-        item { Section("Open Positions","PAPER MODE") }
-        item { Text("Sample positions remain placeholders. The monitor button calls the configured backend paper engine.",color=Muted,fontSize=11.sp) }
-        item {
-            Button(onClick={
-                monitoring=true;monitorMessage=null
-                BackendApi.monitorPaper { result ->
-                    monitoring=false
-                    result.onSuccess { monitorMessage=it }
-                    result.onFailure { monitorMessage="Monitor error: ${it.message ?: "request failed"}" }
-                }
-            },enabled=!monitoring) { Icon(Icons.Default.Refresh,contentDescription=null);Spacer(Modifier.width(5.dp));Text(if(monitoring)"Monitoring..." else "Monitor backend paper positions") }
-        }
-        if(monitorMessage!=null) item { Text(monitorMessage!!,color=Cyan,fontSize=11.sp) }
+        item { Section("Paper Positions","LOCAL DEMO") }
+        item { Text("Local paper-position engine is planned next. Current positions below are illustrative samples only.",color=Muted,fontSize=11.sp) }
         items(demoPositions) { PositionCard(it) }
-        item { StaticSetting("Stop loss","-20%") }
-        item { StaticSetting("Take profit 1","+75% · simulated partial") }
-        item { StaticSetting("Take profit 2","+100%") }
+        item { StaticSetting("Stop loss","-20% · sample") }
+        item { StaticSetting("Take profit 1","+75% · sample") }
+        item { StaticSetting("Take profit 2","+100% · sample") }
+        item { SafetyCard() }
     }
 }
 
@@ -248,17 +233,11 @@ private fun Journal() {
 }
 
 @Composable
-private fun Settings(running:Boolean,paper:Boolean,backendUrl:String,onRunning:(Boolean)->Unit,onPaper:(Boolean)->Unit,onBackendUrl:(String)->Unit) {
+private fun Settings(running:Boolean,paper:Boolean,onRunning:(Boolean)->Unit,onPaper:(Boolean)->Unit) {
     LazyColumn(contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
-        item { Section("Strategy & Risk","CONFIGURATION") }
-        item {
-            Column(Modifier.fillMaxWidth().background(Panel,RoundedCornerShape(14.dp)).padding(14.dp)) {
-                Text("Backend API URL",color=TextMain,fontWeight=FontWeight.SemiBold,fontSize=12.sp)
-                OutlinedTextField(value=backendUrl,onValueChange=onBackendUrl,modifier=Modifier.fillMaxWidth(),singleLine=true,placeholder={Text("http://192.168.1.x:8000")})
-                Text("Emulator default: http://10.0.2.2:8000 · Physical phone: use PC/server LAN IP. Production should use HTTPS.",color=Muted,fontSize=10.sp)
-            }
-        }
-        item { ToggleSetting("Paper trading","Live trading is not implemented",paper,onPaper) }
+        item { Section("Strategy & Risk","LOCAL CONFIG") }
+        item { Text("Standalone Android mode: market data fetched directly from public APIs. No backend URL or server required.",color=Muted,fontSize=11.sp) }
+        item { ToggleSetting("Paper trading","Simulation mode only; no real transactions",paper,onPaper) }
         item { ToggleSetting("Bot UI state","Start / stop demo state",running,onRunning) }
         item { StaticSetting("Initial balance","0.01 SOL") }
         item { StaticSetting("Maximum positions","3") }
@@ -266,7 +245,7 @@ private fun Settings(running:Boolean,paper:Boolean,backendUrl:String,onRunning:(
         item { StaticSetting("Stop loss","-20%") }
         item { StaticSetting("Take profit 1","+75%") }
         item { StaticSetting("Take profit 2","+100%") }
-        item { StaticSetting("Daily loss cap","25% · demo value") }
+        item { StaticSetting("Daily loss cap","25% · planned") }
         item { StaticSetting("Live trading","LOCKED / NOT BUILT") }
         item { SafetyCard() }
     }
@@ -350,6 +329,6 @@ private fun JournalRow(title:String,subtitle:String) {
 private fun SafetyCard() {
     Column(Modifier.fillMaxWidth().background(Color(0xFF2A1B26),RoundedCornerShape(14.dp)).border(1.dp,Red.copy(alpha=.25f),RoundedCornerShape(14.dp)).padding(14.dp)) {
         Row(verticalAlignment=Alignment.CenterVertically) { Icon(Icons.Default.Security,contentDescription=null,tint=Red);Spacer(Modifier.width(7.dp));Text("SAFETY LOCK",color=Red,fontWeight=FontWeight.Bold,fontSize=11.sp) }
-        Text("Live market scanning may use the configured backend. Trading remains paper-only: no wallet, private key, signing, or real blockchain orders.",color=Muted,fontSize=10.sp,modifier=Modifier.padding(top=6.dp))
+        Text("Live market data is fetched directly from public APIs. Trading remains paper-only: no wallet, private key, signing, or real blockchain orders.",color=Muted,fontSize=10.sp,modifier=Modifier.padding(top=6.dp))
     }
 }
