@@ -136,7 +136,7 @@ private fun SniperRoot() {
                         }
                     },onClose={position,price,reason -> paperEngine.closePosition(position.id,price,reason).onSuccess{refreshLocal++}})
                     Screen.Journal -> Journal(journal)
-                    Screen.Settings -> Settings(botRunning,paperMode,onRunning={botRunning=it},onPaper={paperMode=it;localPrefs.edit().putBoolean("paper_enabled",it).apply()})
+                    Screen.Settings -> Settings(botRunning,paperMode,paperEngine.initialBalanceSol(),onRunning={botRunning=it},onPaper={paperMode=it;localPrefs.edit().putBoolean("paper_enabled",it).apply()},onResetBalance={amount -> paperEngine.resetPaperTrading(amount).onSuccess{refreshLocal++}})
                 }
             }
         }
@@ -244,7 +244,7 @@ private fun Scanner(paperEnabled:Boolean,onScan:()->Unit,scanCount:Int,onResults
         item {
             Column(Modifier.fillMaxWidth().background(Panel,RoundedCornerShape(12.dp)).padding(12.dp)) {
                 Text("PAPER ENTRY SIZE (SOL)",color=Muted,fontSize=10.sp)
-                OutlinedTextField(value=entryAmount,onValueChange={entryAmount=it},singleLine=true,modifier=Modifier.fillMaxWidth(),label={Text("Amount · max 0.01 SOL")})
+                OutlinedTextField(value=entryAmount,onValueChange={entryAmount=it},singleLine=true,modifier=Modifier.fillMaxWidth(),label={Text("Amount · max available balance")})
             }
         }
         if(liveTokens.isEmpty()&&!loading&&error==null)item{Text("No candidates loaded yet.",color=Muted,fontSize=11.sp)}
@@ -252,7 +252,7 @@ private fun Scanner(paperEnabled:Boolean,onScan:()->Unit,scanCount:Int,onResults
             Column(Modifier.fillMaxWidth().background(Panel,RoundedCornerShape(15.dp)).border(1.dp,PanelBorder,RoundedCornerShape(15.dp)).padding(12.dp)) {
                 TokenCard(token)
                 val amount=entryAmount.toDoubleOrNull()?:0.0
-                Button(onClick={onPaperEntry(token,amount).onSuccess{entryMessage="Paper position opened: "+token.symbol}.onFailure{entryMessage=it.message}},enabled=paperEnabled&&token.tokenAddress.isNotBlank()&&token.priceUsd>0&&token.score>=78&&token.signal.contains("RISK OBSERVATION")&&!token.signal.contains("REJECT")&&amount in 0.000001..0.01) {
+                Button(onClick={onPaperEntry(token,amount).onSuccess{entryMessage="Paper position opened: "+token.symbol}.onFailure{entryMessage=it.message}},enabled=paperEnabled&&token.tokenAddress.isNotBlank()&&token.priceUsd>0&&token.score>=78&&token.signal.contains("RISK OBSERVATION")&&!token.signal.contains("REJECT")&&amount in 0.000001..100.0) {
                     Icon(Icons.Default.Add,contentDescription=null);Spacer(Modifier.width(4.dp));Text("Open Paper Position")
                 }
                 if(entryMessage!=null)Text(entryMessage!!,color=if(entryMessage!!.startsWith("Paper position opened"))Green else Red,fontSize=10.sp)
@@ -310,19 +310,19 @@ private fun Journal(events:List<JournalEvent>) {
 }
 
 @Composable
-private fun Settings(running:Boolean,paper:Boolean,onRunning:(Boolean)->Unit,onPaper:(Boolean)->Unit) {
+private fun Settings(running:Boolean,paper:Boolean,initialBalance:Double,onRunning:(Boolean)->Unit,onPaper:(Boolean)->Unit,onResetBalance:(Double)->Result<Unit>) {\n    var balanceDialog by remember { mutableStateOf(false) }\n    var balanceInput by remember(initialBalance) { mutableStateOf(String.format(java.util.Locale.US,"%.5f",initialBalance)) }\n    var balanceError by remember { mutableStateOf<String?>(null) }
     LazyColumn(contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
         item { Section("Strategy & Risk","LOCAL CONFIG") }
         item { Text("Standalone Android mode: market data fetched directly from public APIs. No backend URL or server required.",color=Muted,fontSize=11.sp) }
         item { ToggleSetting("Paper trading mode","Simulation only; no wallet, signing or live orders. Disable to block entries.",paper,onPaper) }
         item { ToggleSetting("Auto paper scanner","Scans every 30 seconds; open position prices refresh about every 3 seconds while foregrounded. Paper simulation only.",running,onRunning) }
-        item { StaticSetting("Initial balance","0.01 SOL") }
+        item {\n            Column(Modifier.fillMaxWidth().background(Panel,RoundedCornerShape(14.dp)).padding(14.dp)) {\n                Row(verticalAlignment=Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("Initial balance",color=Muted,fontSize=12.sp);Text(String.format(java.util.Locale.US,"%.5f SOL",initialBalance),color=Cyan,fontWeight=FontWeight.Bold,fontSize=16.sp) };Button(onClick={balanceInput=String.format(java.util.Locale.US,"%.5f",initialBalance);balanceError=null;balanceDialog=true}){Text("Set / Reset")} }\n                Text("Changing the initial balance resets paper positions and journal history.",color=Muted,fontSize=10.sp,modifier=Modifier.padding(top=5.dp))\n            }\n        }
         item { StaticSetting("Maximum positions","3") }
         item { StaticSetting("Entry score threshold","78 / 100") }
         item { StaticSetting("Stop loss","-20%") }
         item { StaticSetting("Take profit 1","+75%") }
         item { StaticSetting("Take profit 2","+100%") }
-        item { StaticSetting("Daily loss protection","25% of 0.01 SOL starting balance") }
+        item { StaticSetting("Daily loss protection",String.format(java.util.Locale.US,"25%% of %.5f SOL initial balance",initialBalance)) }
         item { StaticSetting("Trailing stop","15% drawdown after TP1 partial exit") }
         item { StaticSetting("Paper simulation costs","1% slippage each side · 0.5% fees each side") }
         item { StaticSetting("Live trading","LOCKED / NOT BUILT") }
