@@ -1,33 +1,51 @@
-# Solana Sniper AI — Android Standalone
+# Solana Sniper AI — Android Only
 
-Native Android app for direct Solana market scanning and paper-trading development.
+Standalone Android app. No FastAPI backend, PC server, VPS, or hosted backend. Market data is fetched directly from public HTTPS APIs.
 
-**Architecture:** Android-only. No FastAPI backend, PC server, VPS, or hosted backend required. Market data is fetched directly from public APIs over HTTPS.
+## Safety scope
+- **Paper trading only** — no live transaction execution, wallet signing, private-key storage, or real swaps.
+- Initial virtual balance: 0.01 SOL.
+- Maximum 3 open paper positions.
+- Default manual/auto paper-entry size: 0.002 SOL; maximum 0.01 SOL.
+- Entry requires score ≥78, adequate liquidity, and preliminary risk status OBSERVATION.
+- Daily paper-loss protection: 25% of initial 0.01 SOL.
+- Stop loss: -20%.
+- TP1: +75%, simulated 50% partial exit.
+- TP2: +100%, exit remaining position.
+- Trailing stop: 15% drawdown after TP1.
+- Paper costs: assumed 1% slippage each side and 0.5% fee each side.
 
-**Safety:** Paper/demo mode only. Live trading, wallet signing, private-key storage, and real swap execution are not implemented.
-
-## Android
+## Architecture
 - Kotlin + Jetpack Compose + Material 3
 - Package: `com.winsmediatama.solanasniperai`
-- minSdk 26, targetSdk 35
+- minSdk 26 / targetSdk 35
+- Direct DexScreener HTTPS API client
+- SQLite local database for positions and journal
+- WorkManager periodic paper monitoring (15-minute interval; Android may defer it)
+- Foreground auto scanner every 30 seconds while the app is active
 - Dashboard, Scanner, Signals, Positions, Journal, Settings
-- Direct DexScreener market data via HTTPS
-- Transparent momentum score (0–100) and preliminary market-risk heuristics
-- Paper-only controls; live trading remains locked
 
-## Scanner
-The scanner queries DexScreener directly from Android, filters Solana pairs, and calculates a preliminary score based on liquidity, 24-hour volume, 1-hour/5-minute momentum, transaction flow, and volume/liquidity activity.
+## Market scoring
+Preliminary 0–100 momentum score:
+- Liquidity: up to 25
+- 24-hour volume: up to 20
+- 1-hour momentum: up to 20
+- 5-minute momentum: up to 10
+- Buy/sell flow: up to 15
+- Volume/liquidity activity: up to 10
 
-These are market heuristics, **not token-security verification**. Mint/freeze authority, holder concentration, LP lock/burn, and sellability are not yet verified.
+Preliminary risk heuristic also considers liquidity, pair age, transaction depth, recent spikes, and buy/sell imbalance. This is **not** token-security verification. Mint/freeze authority, holder concentration, LP lock/burn, and sellability remain unverified and must not be interpreted as safe.
 
-## Planned work
-1. Standalone market scanner and error/loading handling
-2. Room local database for paper positions, journal, settings, and watchlist
-3. Native paper-trading engine with fee/slippage simulation
-4. SL/TP monitoring, trailing stop, partial TP, and daily loss protection
-5. WorkManager background refresh (Android background limits apply)
-6. Backtesting and performance validation
-7. Optional live execution only after separate safety review
+## Local paper engine
+- Persistent positions and journal
+- Entry/exit validation
+- Max-three-open-position guard
+- Duplicate mint prevention
+- Manual close
+- Price refresh from DexScreener
+- SL, TP1 partial, TP2, trailing stop, and daily-loss protection
+- PnL estimates include configured simulation friction
+- Background monitoring is best-effort and not real-time; manual refresh is available
 
 ## Build
-Open in Android Studio and sync Gradle. CI build remains manual; do not trigger a build until the final development stage.
+CI is manual and requires explicit `final_build=true`. No build is run during development until the final audit stage.
