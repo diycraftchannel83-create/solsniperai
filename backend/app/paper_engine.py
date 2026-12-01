@@ -1,5 +1,6 @@
 """SQLite-backed paper trading ledger. No exchange or blockchain execution."""
-import sqlite3\nfrom contextlib import contextmanager
+import sqlite3
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -7,8 +8,9 @@ from typing import Any
 DB_PATH = Path(__file__).resolve().parent.parent / "paper_trading.db"
 
 def _db():
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(DB_PATH, timeout=10)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("""
         CREATE TABLE IF NOT EXISTS paper_positions (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -37,10 +39,24 @@ def _db():
     conn.commit()
     return conn
 
-@contextmanager\ndef db_session():\n    conn = _db()\n    try:\n        yield conn\n    finally:\n        conn.close()\n\ndef create_position(token_address: str, symbol: str, amount_sol: float, entry_price: float,
+@contextmanager
+def db_session():
+    conn = _db()
+    try:
+        yield conn
+    finally:
+        conn.close()
+
+def create_position(token_address: str, symbol: str, amount_sol: float, entry_price: float,
                    stop_loss_pct: float, take_profit_pct: float) -> dict[str, Any]:
+    if not token_address.strip():
+        raise ValueError("Token address is required")
     if amount_sol <= 0 or amount_sol > 0.01:
         raise ValueError("Paper position size must be >0 and <=0.01 SOL")
+    if entry_price <= 0:
+        raise ValueError("Entry price must be positive")
+    if not 1 <= stop_loss_pct <= 50 or not 1 <= take_profit_pct <= 500:
+        raise ValueError("SL/TP percentage outside allowed bounds")
     with db_session() as conn:
         open_count = conn.execute("SELECT COUNT(*) FROM paper_positions WHERE status='OPEN'").fetchone()[0]
         if open_count >= 3:
@@ -59,7 +75,7 @@ def _db():
         return dict(row)
 
 def list_positions(status: str | None = None) -> list[dict[str, Any]]:
-    with _db() as conn:
+    with db_session() as conn:
         if status:
             rows = conn.execute("SELECT * FROM paper_positions WHERE status=? ORDER BY id DESC", (status.upper(),)).fetchall()
         else:
@@ -69,13 +85,12 @@ def list_positions(status: str | None = None) -> list[dict[str, Any]]:
 def close_position(position_id: int, exit_price: float, note: str = "Manual paper close") -> dict[str, Any]:
     if exit_price <= 0:
         raise ValueError("Exit price must be positive")
-    with _db() as conn:
+    with db_session() as conn:
         row = conn.execute("SELECT * FROM paper_positions WHERE id=?", (position_id,)).fetchone()
         if not row:
             raise LookupError("Paper position not found")
         if row["status"] != "OPEN":
             raise ValueError("Position is already closed")
-        # Approximate SOL PnL from price return; fees/slippage not yet modeled.
         pnl = row["amount_sol"] * (exit_price / row["entry_price"] - 1)
         now = datetime.now(timezone.utc).isoformat()
         conn.execute("UPDATE paper_positions SET status='CLOSED',exit_price=?,pnl_sol=?,closed_at=? WHERE id=?",
@@ -85,7 +100,18 @@ def close_position(position_id: int, exit_price: float, note: str = "Manual pape
         updated = conn.execute("SELECT * FROM paper_positions WHERE id=?", (position_id,)).fetchone()
         return dict(updated)
 
+def stats() -> dict[str, Any]:
+    with db_session() as conn:
+        total = conn.execute("SELECT COUNT(*) FROM paper_positions WHERE status='CLOSED'").fetchone()[0]
+        wins = conn.execute("SELECT COUNT(*) FROM paper_positions WHERE status='CLOSED' AND pnl_sol > 0").fetchone()[0]
+        losses = conn.execute("SELECT COUNT(*) FROM paper_positions WHERE status='CLOSED' AND pnl_sol <= 0").fetchone()[0]
+        pnl = conn.execute("SELECT COALESCE(SUM(pnl_sol),0) FROM paper_positions WHERE status='CLOSED'").fetchone()[0]
+        open_count = conn.execute("SELECT COUNT(*) FROM paper_positions WHERE status='OPEN'").fetchone()[0]
+        return {"closed_trades": total, "wins": wins, "losses": losses,
+                "win_rate_pct": round((wins / total * 100), 2) if total else None,
+                "realized_pnl_sol": round(float(pnl), 8), "open_positions": open_count}
+
 def journal(limit: int = 100) -> list[dict[str, Any]]:
-    with _db() as conn:
+    with db_session() as conn:
         rows = conn.execute("SELECT * FROM paper_journal ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
         return [dict(r) for r in rows]
