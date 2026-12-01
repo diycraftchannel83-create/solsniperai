@@ -12,10 +12,22 @@ pip install -r requirements.txt
 uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
 
-- `GET /health` health and paper-mode status
-- `GET /api/v1/market/search?q=...` DexScreener search filtered to Solana pairs, with momentum scores and pair-level risk indicators
-- `GET /api/v1/risk/token/{token_address}` limited market-risk snapshot based on the token's highest-liquidity pair
-- `POST /api/v1/paper/trade` calculates a paper entry preview and risk levels only\n- `GET /api/v1/paper/positions` list persisted paper positions (optional `status=OPEN|CLOSED`)\n- `POST /api/v1/paper/positions` create a simulated position (max 3 open, <=0.01 SOL per position)\n- `POST /api/v1/paper/positions/{id}/close` close a simulated position at a supplied price\n- `GET /api/v1/paper/journal` read paper trade journal events\n\nPaper position data is persisted locally in SQLite. PnL is approximate and currently excludes fees and slippage. Automated price monitoring, automatic TP/SL execution, daily loss limits, and backtesting remain planned.
-- Interactive docs at `/docs`
+## Endpoints
 
-Market-risk heuristic signals include liquidity, FDV/liquidity ratio, recent price spikes, pair age, and observed transaction imbalance. These are not security checks. Mint/freeze authority, holder concentration, LP lock/burn, and sellability/honeypot checks are explicitly `UNKNOWN` and must not be interpreted as safe. Data is third-party and untrusted. No swaps, wallet signing, or live trading are implemented.
+- `GET /health` — health and paper-mode status
+- `GET /api/v1/market/search?q=...` — DexScreener Solana pairs with momentum scores and market-risk signals
+  - Filters: `min_liquidity_usd`, `min_score`, `limit` (1–50), `include_rejected`
+- `GET /api/v1/risk/token/{token_address}` — limited market-risk snapshot from the highest-liquidity pair
+- `POST /api/v1/paper/trade` — entry/SL/TP preview only
+- `GET /api/v1/paper/positions` — persisted positions; optional `status=OPEN|CLOSED`
+- `POST /api/v1/paper/positions` — create simulated position (maximum 3 open, up to 0.01 SOL each)
+- `POST /api/v1/paper/positions/{id}/close` — close simulated position at supplied price
+- `GET /api/v1/paper/stats` — win/loss count, win rate, realized PnL and open-position count
+- `GET /api/v1/paper/journal` — paper journal events
+- Interactive API docs: `/docs`
+
+## Limitations and safety
+
+Paper positions persist in a local SQLite database. PnL is approximate and currently excludes fees and slippage. Price monitoring, automated TP/SL, trailing stops, daily loss limits, and backtesting are not yet implemented.
+
+Market-risk heuristics consider liquidity, FDV/liquidity ratio, recent price spikes, pair age, and transaction imbalance. These are not security checks. Mint/freeze authority, holder concentration, LP lock/burn, and sellability/honeypot checks remain explicitly `UNKNOWN`; unknown must not be interpreted as safe. Third-party market data is untrusted. No swaps, wallet signing, or live trading are implemented.
