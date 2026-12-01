@@ -1,6 +1,6 @@
 package com.winsmediatama.solanasniperai
 
-import org.json.JSONObject
+import org.json.JSONObject\nimport android.os.Handler\nimport android.os.Looper
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -9,7 +9,7 @@ data class ApiToken(
     val move: String, val liquidity: String, val volume: String, val signal: String
 )
 
-object BackendApi {
+object BackendApi {\n    private val mainHandler = Handler(Looper.getMainLooper())
     @Volatile var baseUrl: String = "http://10.0.2.2:8000"
 
     fun scan(query: String = "SOL", callback: (Result<List<ApiToken>>) -> Unit) {
@@ -42,9 +42,9 @@ object BackendApi {
                         signal = "${item.optString("scanner_status", "WATCH")} · RISK $riskLevel"
                     ))
                 }
-                callback(Result.success(tokens))
+                mainHandler.post { callback(Result.success(tokens)) }
             } catch (error: Exception) {
-                callback(Result.failure(error))
+                mainHandler.post { callback(Result.failure(error)) }
             } finally {
                 connection?.disconnect()
             }
