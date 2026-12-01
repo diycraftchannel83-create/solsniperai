@@ -22,7 +22,8 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000
 - `GET /api/v1/paper/positions` — persisted positions; optional `status=OPEN|CLOSED`
 - `POST /api/v1/paper/positions` — create simulated position (maximum 3 open, up to 0.01 SOL each)
 - `POST /api/v1/paper/positions/{id}/close` — close simulated position at supplied price
-- `POST /api/v1/paper/monitor` — refresh open-position prices and simulate automatic full exits at SL/TP thresholds\n- `GET /api/v1/paper/stats` — win/loss count, win rate, realized PnL and open-position count
+- `POST /api/v1/paper/monitor` — refresh open-position prices and simulate automatic full exits at SL/TP thresholds
+- `GET /api/v1/paper/stats` — win/loss count, win rate, realized PnL and open-position count
 - `GET /api/v1/paper/journal` — paper journal events
 - Interactive API docs: `/docs`
 
