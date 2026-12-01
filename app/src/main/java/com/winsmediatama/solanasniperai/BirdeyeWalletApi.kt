@@ -50,11 +50,12 @@ object BirdeyeWalletApi {
         val realized=firstNumber(pnlObj,"realized_profit_usd","realized_profit","realized_pnl_usd","realized")
         val unrealized=firstNumber(pnlObj,"unrealized_profit_usd","unrealized_profit","unrealized_pnl_usd","unrealized")
         val total=firstNumber(pnlObj,"total_profit_usd","total_profit","total_pnl_usd","total")
-        val realizedPct=firstNumber(pnlObj,"realized_profit_percent","realized_pnl_percent","realized_percent")
-        val tradeCount=firstInt(counts,"total_trade","total_trades","trade_count","total")
+        val realizedPct=firstNumber(pnlObj,"total_profit_percent","total_pnl_percent","realized_profit_percent","realized_pnl_percent","realized_percent")
+        val tokenRows=data.optJSONArray("tokens")?:JSONArray()
+        val tokenTradeSum=(0 until tokenRows.length()).sumOf{idx->val row=tokenRows.optJSONObject(idx)?:JSONObject();val cc=row.optJSONObject("counts")?:JSONObject();firstInt(cc,"total_trade","total_trades","trade_count","total")}
+        val tradeCount=firstInt(counts,"total_trade","total_trades","trade_count","total").let{if(it>0)it else tokenTradeSum}
         val wins=firstInt(counts,"total_win","wins","win")
         val losses=firstInt(counts,"total_loss","losses","loss")
-        val tokenRows=data.optJSONArray("tokens")?:JSONArray()
         val history=request(apiKey,"/wallet/v2/net-worth?wallet=$encoded&count=90&type=1d&direction=back&sort_type=asc")
         val historyData=history.optJSONObject("data")?.optJSONArray("history")?:history.optJSONArray("history")?:JSONArray()
         return BirdeyeWalletAnalytics(wallet,winRate,realizedPct,realized,unrealized,total,tradeCount,wins,losses,tokenRows,historyData,pnl)
