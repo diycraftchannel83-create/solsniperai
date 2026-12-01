@@ -6,7 +6,7 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
-import java.text.DecimalFormat
+import java.text.DecimalFormat\nimport kotlin.coroutines.resume\nimport kotlinx.coroutines.suspendCancellableCoroutine
 
 /**
  * Standalone market data and transparent momentum scoring.
@@ -76,6 +76,10 @@ object MarketApi {
                 connection?.disconnect()
             }
         }.start()
+    }
+
+    suspend fun scanSolanaAwait():Result<List<Token>> = suspendCancellableCoroutine { continuation ->
+        scanSolana { result -> if(continuation.isActive) continuation.resume(result) }
     }
 
     fun refreshPrices(tokenAddresses:List<String>,callback:(Result<Map<String,Double>>)->Unit) {
