@@ -9,6 +9,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -55,6 +58,10 @@ internal fun WalletRadar(context:Context) {
  var copyAmount by remember{mutableStateOf(prefs.getString("copy_amount","0.05")?: "0.05")}
  var maxWallet by remember{mutableStateOf(prefs.getString("max_wallet_position","0.25")?: "0.25")}
  var dailyStop by remember{mutableStateOf(prefs.getString("daily_loss_limit","0.5")?: "0.5")}
+ var birdeyeKey by remember{mutableStateOf(prefs.getString("birdeye_key","")?: "")}
+ var analyticsSummary by remember{mutableStateOf<String?>(null)}
+ var analyticsBusy by remember{mutableStateOf(false)}
+ val scope= rememberCoroutineScope()
  val ranked=wallets.sortedByDescending{walletScore(it)}
  val shown=ranked.filter{!onlyQualified||qualified(it,criteria)}
  fun saveWallets(list:List<TrackedWallet>){val a=JSONArray();list.forEach{w->a.put(JSONObject().put("address",w.address).put("wr",w.winRate).put("pnl",w.netPnlPercent).put("trades",w.trades).put("dd",w.maxDrawdown).put("pf",w.profitFactor).put("avgLoss",w.avgLossPercent).put("age",w.ageDays).put("active",w.activeDays30))};prefs.edit().putString("wallets",a.toString()).apply();wallets=list}
@@ -62,6 +69,25 @@ internal fun WalletRadar(context:Context) {
  LazyColumn(contentPadding=PaddingValues(14.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
   item{Column(Modifier.fillMaxWidth().background(WalletPanel,RoundedCornerShape(18.dp)).border(1.dp,WalletCyan.copy(alpha=.35f),RoundedCornerShape(18.dp)).padding(15.dp)){Text("SMART WALLET RADAR",color=WalletCyan,fontSize=10.sp,fontWeight=FontWeight.Bold);Text("Performance Ranking · Paper Follow",color=WalletText,fontSize=17.sp,fontWeight=FontWeight.Bold);Text("Wallet metrics are manually entered and unverified. On-chain analytics provider is not connected, so this is not a live wallet scanner.",color=WalletMuted,fontSize=10.sp,modifier=Modifier.padding(top=6.dp))}}
   item{Row(horizontalArrangement=Arrangement.spacedBy(7.dp)){WalletMetric("TRACKED",wallets.size.toString(),Modifier.weight(1f));WalletMetric("QUALIFIED",wallets.count{qualified(it,criteria)}.toString(),Modifier.weight(1f));WalletMetric("PAPER FOLLOW",if(paperFollow)"ON" else "OFF",Modifier.weight(1f))}}
+  item{Column(Modifier.fillMaxWidth().background(WalletPanel,RoundedCornerShape(14.dp)).border(1.dp,WalletCyan.copy(alpha=.3f),RoundedCornerShape(14.dp)).padding(12.dp)){
+   Text("REAL ON-CHAIN ANALYTICS · BIRDEYE",color=WalletCyan,fontWeight=FontWeight.Bold,fontSize=11.sp)
+   Text("Connect a Birdeye API key. Wallet PnL, win rate and trade-count data will be pulled from API. API key is stored locally in app preferences.",color=WalletMuted,fontSize=9.sp)
+   OutlinedTextField(birdeyeKey,{birdeyeKey=it;prefs.edit().putString("birdeye_key",it).apply()},label={Text("Birdeye API key")},singleLine=true,modifier=Modifier.fillMaxWidth())
+   Button(enabled=!analyticsBusy&&birdeyeKey.isNotBlank()&&address.isNotBlank(),onClick={
+    analyticsBusy=true;analyticsSummary=null
+    scope.launch{
+     val result=withContext(Dispatchers.IO){runCatching{BirdeyeWalletApi.analyze(birdeyeKey,address.trim(),"all")}}
+     result.onSuccess{a->
+      wr=String.format(Locale.US,"%.2f",a.winRate);pnl=String.format(Locale.US,"%.2f",a.netPnlPercent)
+      trades=a.tradeCount.toString()
+      analyticsSummary="REAL API · Win rate %.2f%% · Trades %d · Realized PnL $%.2f · Unrealized $%.2f · Tokens %d".format(Locale.US,a.winRate,a.tradeCount,a.realizedPnlUsd,a.unrealizedPnlUsd,a.tokenRows.length())
+      message="Birdeye analytics loaded. Other quality metrics still need verified calculation."
+     }.onFailure{analyticsSummary="API error: "+(it.message?: "unknown error")}
+     analyticsBusy=false
+    }
+   },modifier=Modifier.fillMaxWidth()){Text(if(analyticsBusy)"FETCHING WALLET ANALYTICS…" else "ANALYZE WALLET ON-CHAIN")}
+   analyticsSummary?.let{Text(it,color=if(it.startsWith("API error"))WalletRed else WalletGreen,fontSize=10.sp,modifier=Modifier.padding(top=6.dp))}
+  }}
   item{Column(Modifier.fillMaxWidth().background(WalletPanel,RoundedCornerShape(14.dp)).padding(12.dp)){
    Text("ADD WALLET PERFORMANCE",color=WalletText,fontSize=12.sp,fontWeight=FontWeight.Bold)
    OutlinedTextField(address,{address=it},label={Text("Wallet address")},singleLine=true,modifier=Modifier.fillMaxWidth())
