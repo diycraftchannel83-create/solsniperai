@@ -58,7 +58,7 @@ private fun SniperRoot() {
     var screen by remember { mutableStateOf(Screen.Dashboard) }
     var botRunning by remember { mutableStateOf(false) }
     var paperMode by remember { mutableStateOf(true) }
-    var scanCount by remember { mutableIntStateOf(0) }
+    var scanCount by remember { mutableIntStateOf(0) }\n    var backendUrl by remember { mutableStateOf(BackendApi.baseUrl) }
     MaterialTheme(colorScheme = darkColorScheme(background=Night,surface=Panel,primary=Violet,secondary=Cyan)) {
         Scaffold(
             containerColor=Night,
@@ -83,11 +83,11 @@ private fun SniperRoot() {
             Box(Modifier.padding(padding).fillMaxSize()) {
                 when(screen) {
                     Screen.Dashboard -> Dashboard(botRunning,paperMode,scanCount,onToggle={botRunning=it},onScan={scanCount++},onNavigate={screen=it})
-                    Screen.Scanner -> Scanner(onScan={scanCount++},scanCount=scanCount)
+                    Screen.Scanner -> Scanner(onScan={scanCount++},scanCount=scanCount,backendUrl=backendUrl)
                     Screen.Signals -> Signals()
                     Screen.Positions -> Positions()
                     Screen.Journal -> Journal()
-                    Screen.Settings -> Settings(botRunning,paperMode,onRunning={botRunning=it},onPaper={paperMode=it})
+                    Screen.Settings -> Settings(botRunning,paperMode,backendUrl,onRunning={botRunning=it},onPaper={paperMode=it},onBackendUrl={backendUrl=it;BackendApi.baseUrl=it})
                 }
             }
         }
@@ -172,12 +172,33 @@ private fun BotControls(running:Boolean,onToggle:(Boolean)->Unit,onScan:()->Unit
 }
 
 @Composable
-private fun Scanner(onScan:()->Unit,scanCount:Int) {
+private fun Scanner(onScan:()->Unit,scanCount:Int,backendUrl:String) {
+    var loading by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var liveTokens by remember { mutableStateOf<List<ApiToken>>(emptyList()) }
+    var scannedAt by remember { mutableStateOf<String?>(null) }
     LazyColumn(contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
-        item { Section("Market Scanner","SAMPLE DATA") }
-        item { Text("Live market feed is not connected. These candidates are placeholder examples.",color=Muted,fontSize=11.sp) }
-        item { Button(onClick=onScan) { Icon(Icons.Default.Refresh,contentDescription=null);Text(" Refresh scanner ($scanCount)") } }
-        items(demoTokens) { TokenCard(it) }
+        item { Section("Market Scanner",if(liveTokens.isNotEmpty())"LIVE API" else "API SCANNER") }
+        item { Text("Backend: $backendUrl",color=Muted,fontSize=10.sp) }
+        item {
+            Button(onClick={
+                loading=true;error=null;onScan()
+                BackendApi.scan("SOL") { result ->
+                    loading=false
+                    result.onSuccess { liveTokens=it;scannedAt=java.text.SimpleDateFormat("HH:mm:ss",java.util.Locale.getDefault()).format(java.util.Date()) }
+                    result.onFailure { error=it.message ?: "Scanner request failed" }
+                }
+            },enabled=!loading) {
+                Icon(Icons.Default.Refresh,contentDescription=null);Spacer(Modifier.width(5.dp))
+                Text(if(loading)"Scanning..." else "Scan live Solana pairs")
+            }
+        }
+        item { Text(if(scannedAt!=null)"Last scan: $scannedAt · request #$scanCount" else "No scan yet. Configure backend URL in Settings.",color=Muted,fontSize=10.sp) }
+        if(error!=null) item { Text("API error: $error",color=Red,fontSize=11.sp) }
+        if(liveTokens.isEmpty() && !loading) item { Text("No live results loaded. Scanner is not using demo tokens here.",color=Muted,fontSize=11.sp) }
+        items(liveTokens) { token ->
+            TokenCard(Token(token.symbol,token.name,token.score,token.price,token.move,token.liquidity,token.volume,token.signal))
+        }
         item { SafetyCard() }
     }
 }
@@ -213,9 +234,16 @@ private fun Journal() {
 }
 
 @Composable
-private fun Settings(running:Boolean,paper:Boolean,onRunning:(Boolean)->Unit,onPaper:(Boolean)->Unit) {
+private fun Settings(running:Boolean,paper:Boolean,backendUrl:String,onRunning:(Boolean)->Unit,onPaper:(Boolean)->Unit,onBackendUrl:(String)->Unit) {
     LazyColumn(contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
         item { Section("Strategy & Risk","CONFIGURATION") }
+        item {
+            Column(Modifier.fillMaxWidth().background(Panel,RoundedCornerShape(14.dp)).padding(14.dp)) {
+                Text("Backend API URL",color=TextMain,fontWeight=FontWeight.SemiBold,fontSize=12.sp)
+                OutlinedTextField(value=backendUrl,onValueChange=onBackendUrl,modifier=Modifier.fillMaxWidth(),singleLine=true,placeholder={Text("http://192.168.1.x:8000")})
+                Text("Emulator default: http://10.0.2.2:8000 · Physical phone: use PC/server LAN IP. Production should use HTTPS.",color=Muted,fontSize=10.sp)
+            }
+        }
         item { ToggleSetting("Paper trading","Live trading is not implemented",paper,onPaper) }
         item { ToggleSetting("Bot UI state","Start / stop demo state",running,onRunning) }
         item { StaticSetting("Initial balance","0.01 SOL") }
