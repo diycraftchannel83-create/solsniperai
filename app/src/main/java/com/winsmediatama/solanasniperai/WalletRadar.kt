@@ -16,120 +16,87 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Locale
 
-private val WalletPanel = Color(0xFF131A28)
-private val WalletBorder = Color(0xFF263349)
-private val WalletCyan = Color(0xFF40D9F5)
-private val WalletGreen = Color(0xFF40E38A)
-private val WalletRed = Color(0xFFFF5C72)
-private val WalletMuted = Color(0xFF8B9BB5)
-private val WalletText = Color(0xFFEAF0FF)
+private val WalletPanel=Color(0xFF131A28)
+private val WalletBorder=Color(0xFF263349)
+private val WalletCyan=Color(0xFF40D9F5)
+private val WalletGreen=Color(0xFF40E38A)
+private val WalletRed=Color(0xFFFF5C72)
+private val WalletMuted=Color(0xFF8B9BB5)
+private val WalletText=Color(0xFFEAF0FF)
 
-private data class TrackedWallet(val address:String,val winRate:Double,val pnlPercent:Double,val trades:Int,val paperCopy:Boolean)
+private data class TrackedWallet(val address:String,val winRate:Double,val netPnlPercent:Double,val trades:Int,val maxDrawdown:Double,val profitFactor:Double,val avgLossPercent:Double,val ageDays:Int,val activeDays30:Int)
+private data class WalletCriteria(val minWinRate:Double=90.0,val minNetPnl:Double=0.0,val minTrades:Int=50,val maxDrawdown:Double=20.0,val minProfitFactor:Double=2.0,val maxAvgLoss:Double=5.0,val minAgeDays:Int=30,val minActiveDays:Int=5)
+private fun walletScore(w:TrackedWallet):Int {
+ val win=(w.winRate/100*25).coerceIn(0.0,25.0)
+ val pnl=(if(w.netPnlPercent>=100)25.0 else if(w.netPnlPercent>0)w.netPnlPercent/100*25 else 0.0).coerceIn(0.0,25.0)
+ val pf=(w.profitFactor/4*15).coerceIn(0.0,15.0)
+ val dd=((1-w.maxDrawdown/40)*15).coerceIn(0.0,15.0)
+ val sample=w.trades.coerceAtMost(250)/250.0*5
+ val activity=w.activeDays30.coerceAtMost(30)/30.0*5
+ val loss=((1-w.avgLossPercent/10)*10).coerceIn(0.0,10.0)
+ return (win+pnl+pf+dd+sample+activity+loss).toInt().coerceIn(0,100)
+}
+private fun qualified(w:TrackedWallet,c:WalletCriteria)=w.winRate>=c.minWinRate&&w.netPnlPercent>c.minNetPnl&&w.trades>=c.minTrades&&w.maxDrawdown<=c.maxDrawdown&&w.profitFactor>=c.minProfitFactor&&w.avgLossPercent<=c.maxAvgLoss&&w.ageDays>=c.minAgeDays&&w.activeDays30>=c.minActiveDays
 
 @Composable
 internal fun WalletRadar(context:Context) {
-    val prefs=context.getSharedPreferences("wallet_radar",Context.MODE_PRIVATE)
-    var wallets by remember { mutableStateOf(loadWallets(prefs)) }
-    var address by remember { mutableStateOf("") }
-    var winRate by remember { mutableStateOf("90") }
-    var pnl by remember { mutableStateOf("0") }
-    var trades by remember { mutableStateOf("20") }
-    var showOnly90 by remember { mutableStateOf(true) }
-    var copyEnabled by remember { mutableStateOf(prefs.getBoolean("copy_enabled",false)) }
-    var message by remember { mutableStateOf<String?>(null) }
-    val displayed=wallets.filter { !showOnly90 || it.winRate>90.0 }.sortedByDescending { it.winRate }
-    fun persist(list:List<TrackedWallet>) {
-        val json=JSONArray()
-        list.forEach { w -> json.put(JSONObject().put("address",w.address).put("winRate",w.winRate).put("pnl",w.pnlPercent).put("trades",w.trades).put("copy",w.paperCopy)) }
-        prefs.edit().putString("wallets",json.toString()).apply()
-        wallets=list
-    }
-    LazyColumn(contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(11.dp)) {
-        item {
-            Column(Modifier.fillMaxWidth().background(WalletPanel,RoundedCornerShape(18.dp)).border(1.dp,WalletCyan.copy(alpha=.35f),RoundedCornerShape(18.dp)).padding(15.dp)) {
-                Text("SMART WALLET RADAR",color=WalletCyan,fontSize=10.sp,fontWeight=FontWeight.Bold)
-                Text("Copy Trading · Wallet Leaderboard",color=WalletText,fontSize=18.sp,fontWeight=FontWeight.Bold)
-                Text("Filter wallets with win rate above 90%. Win-rate and PnL fields are manually entered until a wallet analytics data provider is integrated.",color=WalletMuted,fontSize=11.sp,modifier=Modifier.padding(top=5.dp))
-            }
-        }
-        item {
-            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                WalletMetric("TRACKED",wallets.size.toString(),Modifier.weight(1f))
-                WalletMetric("WIN RATE >90%",wallets.count{it.winRate>90.0}.toString(),Modifier.weight(1f))
-                WalletMetric("PAPER FOLLOW",if(copyEnabled)"ON" else "OFF",Modifier.weight(1f))
-            }
-        }
-        item {
-            Column(Modifier.fillMaxWidth().background(WalletPanel,RoundedCornerShape(15.dp)).padding(13.dp)) {
-                Text("ADD WALLET TO WATCHLIST",color=WalletText,fontWeight=FontWeight.Bold,fontSize=12.sp)
-                OutlinedTextField(value=address,onValueChange={address=it},label={Text("Wallet address")},singleLine=true,modifier=Modifier.fillMaxWidth())
-                Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(winRate,{winRate=it},label={Text("Win rate %")},singleLine=true,modifier=Modifier.weight(1f))
-                    OutlinedTextField(pnl,{pnl=it},label={Text("PnL %")},singleLine=true,modifier=Modifier.weight(1f))
-                }
-                OutlinedTextField(trades,{trades=it},label={Text("Sample trades")},singleLine=true,modifier=Modifier.fillMaxWidth())
-                Button(onClick={
-                    val wr=winRate.toDoubleOrNull();val p=pnl.toDoubleOrNull();val n=trades.toIntOrNull()
-                    if(address.trim().length<32||wr==null||wr !in 0.0..100.0||p==null||n==null||n<1) message="Enter a valid wallet address, win rate, PnL and trade sample."
-                    else if(wallets.any{it.address.equals(address.trim(),true)})message="Wallet already tracked."
-                    else {persist(wallets+TrackedWallet(address.trim(),wr,p,n,false));message="Wallet added to watchlist.";address="";message=message}
-                },modifier=Modifier.fillMaxWidth()) { Text("ADD TO WATCHLIST") }
-                if(message!=null)Text(message!!,color=WalletCyan,fontSize=10.sp,modifier=Modifier.padding(top=5.dp))
-            }
-        }
-        item {
-            Row(verticalAlignment= androidx.compose.ui.Alignment.CenterVertically) {
-                Text("SHOW ONLY WIN RATE >90%",color=WalletText,fontSize=11.sp,modifier=Modifier.weight(1f))
-                Switch(showOnly90,{showOnly90=it})
-            }
-            Row(verticalAlignment= androidx.compose.ui.Alignment.CenterVertically) {
-                Text("ENABLE PAPER COPY FOLLOW",color=WalletText,fontSize=11.sp,modifier=Modifier.weight(1f))
-                Switch(copyEnabled,{copyEnabled=it;prefs.edit().putBoolean("copy_enabled",it).apply()})
-            }
-            Text("Paper-copy switch only records preference; it does not place or mirror transactions.",color=WalletMuted,fontSize=10.sp)
-        }
-        item { Text("WALLET CANDIDATES",color=WalletCyan,fontSize=11.sp,fontWeight=FontWeight.Bold) }
-        if(displayed.isEmpty()) item { Text(if(showOnly90)"No wallets currently meet the >90% filter. Add tracked wallet data." else "No wallets added yet.",color=WalletMuted,fontSize=11.sp) }
-        items(displayed) { wallet ->
-            Column(Modifier.fillMaxWidth().background(WalletPanel,RoundedCornerShape(14.dp)).border(1.dp,WalletBorder,RoundedCornerShape(14.dp)).padding(13.dp)) {
-                Row {
-                    Text(wallet.address.take(6)+"…"+wallet.address.takeLast(6),color=WalletText,fontSize=12.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f))
-                    Text(String.format(java.util.Locale.US,"%.1f%% win",wallet.winRate),color=if(wallet.winRate>90)WalletGreen else WalletMuted,fontWeight=FontWeight.Bold,fontSize=12.sp)
-                }
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement=Arrangement.SpaceBetween,modifier=Modifier.fillMaxWidth()) {
-                    WalletMetric("PNL",String.format(java.util.Locale.US,"%+.1f%%",wallet.pnlPercent),Modifier.weight(1f))
-                    WalletMetric("SAMPLE",wallet.trades.toString()+" trades",Modifier.weight(1f))
-                    WalletMetric("STATUS",if(wallet.winRate>90)"QUALIFIED" else "WATCH",Modifier.weight(1f))
-                }
-                Text("Performance data entered manually · verify on-chain history before following.",color=WalletMuted,fontSize=9.sp,modifier=Modifier.padding(top=6.dp))
-                TextButton(onClick={persist(wallets.filterNot{it.address==wallet.address})}) { Text("REMOVE WALLET",color=WalletRed) }
-            }
-        }
-        item {
-            Column(Modifier.fillMaxWidth().background(Color(0xFF2A1B26),RoundedCornerShape(14.dp)).padding(13.dp)) {
-                Text("DATA / EXECUTION SAFETY",color=WalletRed,fontWeight=FontWeight.Bold,fontSize=11.sp)
-                Text("Win rate alone is not proof of profitability. Require adequate trade count, net PnL after fees, max drawdown, average win/loss, holding time and rug exposure. Live copy trading is not implemented; no private keys or transactions are used.",color=WalletMuted,fontSize=10.sp)
-            }
-        }
-    }
+ val prefs=context.getSharedPreferences("wallet_radar",Context.MODE_PRIVATE)
+ var wallets by remember{mutableStateOf(loadWallets(prefs))}
+ var address by remember{mutableStateOf("")}
+ var wr by remember{mutableStateOf("90")};var pnl by remember{mutableStateOf("0")};var trades by remember{mutableStateOf("50")}
+ var dd by remember{mutableStateOf("20")};var pf by remember{mutableStateOf("2.0")};var avgLoss by remember{mutableStateOf("5")}
+ var age by remember{mutableStateOf("30")};var active by remember{mutableStateOf("5")}
+ var onlyQualified by remember{mutableStateOf(true)};var showCriteria by remember{mutableStateOf(false)}
+ var paperFollow by remember{mutableStateOf(prefs.getBoolean("paper_follow",false))}
+ var criteria by remember{mutableStateOf(loadCriteria(prefs))};var message by remember{mutableStateOf<String?>(null)}
+ var balance by remember{mutableStateOf(prefs.getString("paper_balance","5")?: "5")}
+ var copyAmount by remember{mutableStateOf(prefs.getString("copy_amount","0.05")?: "0.05")}
+ var maxWallet by remember{mutableStateOf(prefs.getString("max_wallet_position","0.25")?: "0.25")}
+ var dailyStop by remember{mutableStateOf(prefs.getString("daily_loss_limit","0.5")?: "0.5")}
+ val ranked=wallets.sortedByDescending{walletScore(it)}
+ val shown=ranked.filter{!onlyQualified||qualified(it,criteria)}
+ fun saveWallets(list:List<TrackedWallet>){val a=JSONArray();list.forEach{w->a.put(JSONObject().put("address",w.address).put("wr",w.winRate).put("pnl",w.netPnlPercent).put("trades",w.trades).put("dd",w.maxDrawdown).put("pf",w.profitFactor).put("avgLoss",w.avgLossPercent).put("age",w.ageDays).put("active",w.activeDays30))};prefs.edit().putString("wallets",a.toString()).apply();wallets=list}
+ fun saveCriteria(c:WalletCriteria){prefs.edit().putString("criteria",JSONObject().put("wr",c.minWinRate).put("pnl",c.minNetPnl).put("trades",c.minTrades).put("dd",c.maxDrawdown).put("pf",c.minProfitFactor).put("loss",c.maxAvgLoss).put("age",c.minAgeDays).put("active",c.minActiveDays).toString()).apply();criteria=c}
+ LazyColumn(contentPadding=PaddingValues(14.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
+  item{Column(Modifier.fillMaxWidth().background(WalletPanel,RoundedCornerShape(18.dp)).border(1.dp,WalletCyan.copy(alpha=.35f),RoundedCornerShape(18.dp)).padding(15.dp)){Text("SMART WALLET RADAR",color=WalletCyan,fontSize=10.sp,fontWeight=FontWeight.Bold);Text("Performance Ranking · Paper Follow",color=WalletText,fontSize=17.sp,fontWeight=FontWeight.Bold);Text("Wallet metrics are manually entered and unverified. On-chain analytics provider is not connected, so this is not a live wallet scanner.",color=WalletMuted,fontSize=10.sp,modifier=Modifier.padding(top=6.dp))}}
+  item{Row(horizontalArrangement=Arrangement.spacedBy(7.dp)){WalletMetric("TRACKED",wallets.size.toString(),Modifier.weight(1f));WalletMetric("QUALIFIED",wallets.count{qualified(it,criteria)}.toString(),Modifier.weight(1f));WalletMetric("PAPER FOLLOW",if(paperFollow)"ON" else "OFF",Modifier.weight(1f))}}
+  item{Column(Modifier.fillMaxWidth().background(WalletPanel,RoundedCornerShape(14.dp)).padding(12.dp)){
+   Text("ADD WALLET PERFORMANCE",color=WalletText,fontSize=12.sp,fontWeight=FontWeight.Bold)
+   OutlinedTextField(address,{address=it},label={Text("Wallet address")},singleLine=true,modifier=Modifier.fillMaxWidth())
+   Row(horizontalArrangement=Arrangement.spacedBy(7.dp)){OutlinedTextField(wr,{wr=it},label={Text("Win rate %")},singleLine=true,modifier=Modifier.weight(1f));OutlinedTextField(pnl,{pnl=it},label={Text("Net PnL %")},singleLine=true,modifier=Modifier.weight(1f))}
+   Row(horizontalArrangement=Arrangement.spacedBy(7.dp)){OutlinedTextField(trades,{trades=it},label={Text("Closed trades")},singleLine=true,modifier=Modifier.weight(1f));OutlinedTextField(dd,{dd=it},label={Text("Max DD %")},singleLine=true,modifier=Modifier.weight(1f))}
+   Row(horizontalArrangement=Arrangement.spacedBy(7.dp)){OutlinedTextField(pf,{pf=it},label={Text("Profit factor")},singleLine=true,modifier=Modifier.weight(1f));OutlinedTextField(avgLoss,{avgLoss=it},label={Text("Avg loss %")},singleLine=true,modifier=Modifier.weight(1f))}
+   Row(horizontalArrangement=Arrangement.spacedBy(7.dp)){OutlinedTextField(age,{age=it},label={Text("Wallet age days")},singleLine=true,modifier=Modifier.weight(1f));OutlinedTextField(active,{active=it},label={Text("Active days / 30")},singleLine=true,modifier=Modifier.weight(1f))}
+   Button(onClick={val vals=listOf(wr.toDoubleOrNull(),pnl.toDoubleOrNull(),dd.toDoubleOrNull(),pf.toDoubleOrNull(),avgLoss.toDoubleOrNull());val n=trades.toIntOrNull();val a=age.toIntOrNull();val act=active.toIntOrNull()
+    if(address.trim().length<32||vals.any{it==null}||n==null||a==null||act==null||vals[0] !in 0.0..100.0||n<0||a<0||act !in 0..30||vals[2]<0||vals[3]<0||vals[4]<0)message="Check address and numeric values."
+    else if(wallets.any{it.address.equals(address.trim(),true)})message="Wallet already tracked."
+    else{saveWallets(wallets+TrackedWallet(address.trim(),vals[0]!!,vals[1]!!,n,vals[2]!!,vals[3]!!,vals[4]!!,a,act));address="";message="Added. Verify against actual on-chain history."}},modifier=Modifier.fillMaxWidth()){Text("ADD / SCORE WALLET")}
+   message?.let{Text(it,color=WalletCyan,fontSize=10.sp,modifier=Modifier.padding(top=5.dp))}
+  }}
+  item{Column{Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){Text("SHOW QUALIFIED ONLY",color=WalletText,fontSize=11.sp,modifier=Modifier.weight(1f));Switch(onlyQualified,{onlyQualified=it})};Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){Text("PAPER FOLLOW MODE",color=WalletText,fontSize=11.sp,modifier=Modifier.weight(1f));Switch(paperFollow,{paperFollow=it;prefs.edit().putBoolean("paper_follow",it).apply()})};Text("Toggle only saves intent; automated trade mirroring is not connected.",color=WalletMuted,fontSize=9.sp);TextButton(onClick={showCriteria=!showCriteria}){Text(if(showCriteria)"HIDE QUALITY GATE" else "EDIT QUALITY GATE")}}}
+  if(showCriteria)item{Column(Modifier.fillMaxWidth().background(WalletPanel,RoundedCornerShape(14.dp)).padding(12.dp)){
+   Text("QUALITY GATE THRESHOLDS",color=WalletCyan,fontWeight=FontWeight.Bold,fontSize=11.sp)
+   var cWr by remember(criteria){mutableStateOf(criteria.minWinRate.toString())};var cPnl by remember(criteria){mutableStateOf(criteria.minNetPnl.toString())};var cTrades by remember(criteria){mutableStateOf(criteria.minTrades.toString())};var cDd by remember(criteria){mutableStateOf(criteria.maxDrawdown.toString())};var cPf by remember(criteria){mutableStateOf(criteria.minProfitFactor.toString())};var cLoss by remember(criteria){mutableStateOf(criteria.maxAvgLoss.toString())};var cAge by remember(criteria){mutableStateOf(criteria.minAgeDays.toString())};var cActive by remember(criteria){mutableStateOf(criteria.minActiveDays.toString())}
+   OutlinedTextField(cWr,{cWr=it},label={Text("Minimum win rate %")},singleLine=true,modifier=Modifier.fillMaxWidth());OutlinedTextField(cPnl,{cPnl=it},label={Text("Minimum net PnL %")},singleLine=true,modifier=Modifier.fillMaxWidth());OutlinedTextField(cTrades,{cTrades=it},label={Text("Minimum closed trades")},singleLine=true,modifier=Modifier.fillMaxWidth());OutlinedTextField(cDd,{cDd=it},label={Text("Maximum drawdown %")},singleLine=true,modifier=Modifier.fillMaxWidth());OutlinedTextField(cPf,{cPf=it},label={Text("Minimum profit factor")},singleLine=true,modifier=Modifier.fillMaxWidth());OutlinedTextField(cLoss,{cLoss=it},label={Text("Maximum avg loss %")},singleLine=true,modifier=Modifier.fillMaxWidth());OutlinedTextField(cAge,{cAge=it},label={Text("Minimum wallet age days")},singleLine=true,modifier=Modifier.fillMaxWidth());OutlinedTextField(cActive,{cActive=it},label={Text("Minimum active days / 30")},singleLine=true,modifier=Modifier.fillMaxWidth())
+   Button(onClick={saveCriteria(WalletCriteria(cWr.toDoubleOrNull()?:criteria.minWinRate,cPnl.toDoubleOrNull()?:criteria.minNetPnl,cTrades.toIntOrNull()?:criteria.minTrades,cDd.toDoubleOrNull()?:criteria.maxDrawdown,cPf.toDoubleOrNull()?:criteria.minProfitFactor,cLoss.toDoubleOrNull()?:criteria.maxAvgLoss,cAge.toIntOrNull()?:criteria.minAgeDays,cActive.toIntOrNull()?:criteria.minActiveDays))},modifier=Modifier.fillMaxWidth()){Text("SAVE QUALITY GATE")}
+  }}
+  item{Column(Modifier.fillMaxWidth().background(WalletPanel,RoundedCornerShape(14.dp)).padding(12.dp)){Text("PAPER COPY RISK SETTINGS",color=WalletCyan,fontWeight=FontWeight.Bold,fontSize=11.sp);Text("Saved configuration only. Copy execution engine is not implemented.",color=WalletMuted,fontSize=9.sp)
+   OutlinedTextField(balance,{balance=it;prefs.edit().putString("paper_balance",it).apply()},label={Text("Initial balance (SOL)")},singleLine=true,modifier=Modifier.fillMaxWidth());OutlinedTextField(copyAmount,{copyAmount=it;prefs.edit().putString("copy_amount",it).apply()},label={Text("Copy amount / trade (SOL)")},singleLine=true,modifier=Modifier.fillMaxWidth());OutlinedTextField(maxWallet,{maxWallet=it;prefs.edit().putString("max_wallet_position",it).apply()},label={Text("Max position per wallet (SOL)")},singleLine=true,modifier=Modifier.fillMaxWidth());OutlinedTextField(dailyStop,{dailyStop=it;prefs.edit().putString("daily_loss_limit",it).apply()},label={Text("Daily loss stop (SOL)")},singleLine=true,modifier=Modifier.fillMaxWidth())
+  }}
+  item{Text("LEADERBOARD · SCORE 0–100",color=WalletCyan,fontSize=11.sp,fontWeight=FontWeight.Bold)}
+  if(shown.isEmpty())item{Text(if(onlyQualified)"No candidates pass all quality criteria." else "Add wallet candidates to begin.",color=WalletMuted,fontSize=11.sp)}
+  items(shown,key={it.address}){w->val q=qualified(w,criteria);Column(Modifier.fillMaxWidth().background(WalletPanel,RoundedCornerShape(14.dp)).border(1.dp,if(q)WalletGreen.copy(alpha=.35f)else WalletBorder,RoundedCornerShape(14.dp)).padding(12.dp)){
+   Row{Column(Modifier.weight(1f)){Text(w.address.take(6)+"…"+w.address.takeLast(6),color=WalletText,fontWeight=FontWeight.Bold,fontSize=12.sp);Text(if(q)"QUALIFIED" else "WATCHLIST · GATE FAIL",color=if(q)WalletGreen else WalletMuted,fontSize=9.sp)};Text("${walletScore(w)}/100",color=WalletCyan,fontWeight=FontWeight.ExtraBold,fontSize=20.sp)}
+   Spacer(Modifier.height(7.dp));Row(horizontalArrangement=Arrangement.spacedBy(5.dp),modifier=Modifier.fillMaxWidth()){WalletMetric("WIN RATE",String.format(Locale.US,"%.1f%%",w.winRate),Modifier.weight(1f));WalletMetric("NET PNL",String.format(Locale.US,"%+.1f%%",w.netPnlPercent),Modifier.weight(1f));WalletMetric("TRADES",w.trades.toString(),Modifier.weight(1f))}
+   Spacer(Modifier.height(5.dp));Row(horizontalArrangement=Arrangement.spacedBy(5.dp),modifier=Modifier.fillMaxWidth()){WalletMetric("MAX DD",String.format(Locale.US,"%.1f%%",w.maxDrawdown),Modifier.weight(1f));WalletMetric("PF",String.format(Locale.US,"%.2f",w.profitFactor),Modifier.weight(1f));WalletMetric("AVG LOSS",String.format(Locale.US,"%.1f%%",w.avgLossPercent),Modifier.weight(1f))}
+   Text("Age ${w.ageDays}d · active ${w.activeDays30}/30d",color=WalletMuted,fontSize=9.sp,modifier=Modifier.padding(top=5.dp));Text("Score weights: Win rate 25 · PnL 25 · PF 15 · drawdown 15 · sample/activity 10 · loss control 10",color=WalletMuted,fontSize=8.sp,modifier=Modifier.padding(top=3.dp));TextButton(onClick={saveWallets(wallets.filterNot{it.address==w.address})}){Text("REMOVE",color=WalletRed)}
+  }} 
+  item{Column(Modifier.fillMaxWidth().background(Color(0xFF2A1B26),RoundedCornerShape(14.dp)).padding(12.dp)){Text("DATA / EXECUTION SAFETY",color=WalletRed,fontWeight=FontWeight.Bold,fontSize=11.sp);Text("Wallet is QUALIFIED only if every gate passes: win rate, net PnL, trade count, drawdown, PF, average loss, wallet age and activity. Metrics are manual/unverified; net-of-fees data is not assured. On-chain analytics and paper-copy execution are not integrated. No private keys or real trades.",color=WalletMuted,fontSize=10.sp)}}
+ }
 }
-
 @Composable
-private fun WalletMetric(label:String,value:String,modifier:Modifier=Modifier) {
-    Column(modifier.background(WalletPanel,RoundedCornerShape(10.dp)).border(1.dp,WalletBorder,RoundedCornerShape(10.dp)).padding(9.dp)) {
-        Text(label,color=WalletMuted,fontSize=8.sp,fontWeight=FontWeight.Bold)
-        Text(value,color=WalletCyan,fontSize=12.sp,fontWeight=FontWeight.Bold)
-    }
-}
-
-private fun loadWallets(prefs:android.content.SharedPreferences):List<TrackedWallet> {
-    return try {
-        val array=JSONArray(prefs.getString("wallets","[]"))
-        (0 until array.length()).mapNotNull { i ->
-            val o=array.optJSONObject(i)?:return@mapNotNull null
-            TrackedWallet(o.optString("address"),o.optDouble("winRate"),o.optDouble("pnl"),o.optInt("trades"),o.optBoolean("copy"))
-        }
-    } catch(_:Exception){ emptyList() }
-}
+private fun WalletMetric(label:String,value:String,modifier:Modifier=Modifier){Column(modifier.background(WalletPanel,RoundedCornerShape(9.dp)).border(1.dp,WalletBorder,RoundedCornerShape(9.dp)).padding(7.dp)){Text(label,color=WalletMuted,fontSize=7.sp,fontWeight=FontWeight.Bold);Text(value,color=WalletCyan,fontSize=11.sp,fontWeight=FontWeight.Bold)}}
+private fun loadWallets(prefs:android.content.SharedPreferences):List<TrackedWallet> = try{val a=JSONArray(prefs.getString("wallets","[]"));(0 until a.length()).mapNotNull{i->val o=a.optJSONObject(i)?:return@mapNotNull null;TrackedWallet(o.optString("address"),o.optDouble("wr"),o.optDouble("pnl"),o.optInt("trades"),o.optDouble("dd"),o.optDouble("pf"),o.optDouble("avgLoss"),o.optInt("age"),o.optInt("active"))}}catch(_:Exception){emptyList()}
+private fun loadCriteria(prefs:android.content.SharedPreferences):WalletCriteria=try{val o=JSONObject(prefs.getString("criteria","{}"));WalletCriteria(o.optDouble("wr",90.0),o.optDouble("pnl",0.0),o.optInt("trades",50),o.optDouble("dd",20.0),o.optDouble("pf",2.0),o.optDouble("loss",5.0),o.optInt("age",30),o.optInt("active",5))}catch(_:Exception){WalletCriteria()}
