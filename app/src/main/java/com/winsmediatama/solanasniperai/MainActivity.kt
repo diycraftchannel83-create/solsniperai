@@ -173,7 +173,7 @@ private fun Dashboard(running:Boolean,paper:Boolean,scanCount:Int,candidates:Lis
 private fun Hero() {
     Column(Modifier.fillMaxWidth().background(Panel,RoundedCornerShape(20.dp)).border(1.dp,Violet.copy(alpha=.4f),RoundedCornerShape(20.dp)).padding(18.dp)) {
         Text("TRADING ENGINE",color=Muted,fontSize=10.sp,letterSpacing=1.sp)
-        Text("AI MOMENTUM",color=TextMain,fontSize=24.sp,fontWeight=FontWeight.ExtraBold)
+        Text("MOMENTUM SCORER",color=TextMain,fontSize=24.sp,fontWeight=FontWeight.ExtraBold)
         Text("Scan • Score • Simulate • Protect",color=Cyan,fontSize=12.sp)
         Spacer(Modifier.height(12.dp))
         Row(horizontalArrangement=Arrangement.spacedBy(7.dp)) { ChipText("PAPER ONLY",Green); ChipText("LIVE DISABLED",Red) }
@@ -300,7 +300,7 @@ private fun Settings(running:Boolean,paper:Boolean,onRunning:(Boolean)->Unit,onP
     LazyColumn(contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
         item { Section("Strategy & Risk","LOCAL CONFIG") }
         item { Text("Standalone Android mode: market data fetched directly from public APIs. No backend URL or server required.",color=Muted,fontSize=11.sp) }
-        item { ToggleSetting("Paper trading","Simulation mode only; no real transactions",paper,onPaper) }
+        item { ToggleSetting("Paper trading mode","Simulation only; no wallet, signing or live orders. Disable to block entries.",paper,onPaper) }
         item { ToggleSetting("Auto paper scanner","Scans every 30 seconds while app is foregrounded; entries are simulated only.",running,onRunning) }
         item { StaticSetting("Initial balance","0.01 SOL") }
         item { StaticSetting("Maximum positions","3") }
