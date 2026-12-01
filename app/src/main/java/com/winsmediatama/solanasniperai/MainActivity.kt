@@ -27,6 +27,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 
 private val Night = Color(0xFF090C15)
 private val Panel = Color(0xFF131A28)
@@ -338,6 +340,43 @@ private fun Settings(running:Boolean,paper:Boolean,initialBalance:Double,maxPosi
         item { StaticSetting("Paper simulation costs","1% slippage each side · 0.5% fees each side") }
         item { StaticSetting("Live trading","LOCKED / NOT BUILT") }
         item { SafetyCard() }
+    }
+    if(balanceDialog) {
+        AlertDialog(
+            onDismissRequest={ balanceDialog=false },
+            title={ Text("Set initial paper balance") },
+            text={
+                Column(verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                    Text("Choose a virtual starting balance in SOL. This resets paper positions and journal history.", color=Muted, fontSize=12.sp)
+                    Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                        (1..5).forEach { amount ->
+                            OutlinedButton(onClick={balanceInput=amount.toString();balanceError=null}, modifier=Modifier.weight(1f)) { Text("$amount") }
+                        }
+                    }
+                    OutlinedTextField(
+                        value=balanceInput,
+                        onValueChange={ value -> balanceInput=value.filter { it.isDigit() || it=='.' || it==',' }.replace(',', '.');balanceError=null },
+                        label={Text("Balance (SOL)")},
+                        placeholder={Text("1.0 – 5.0 SOL")},
+                        singleLine=true,
+                        keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),
+                        modifier=Modifier.fillMaxWidth()
+                    )
+                    if(balanceError!=null) Text(balanceError!!,color=Red,fontSize=12.sp)
+                }
+            },
+            confirmButton={
+                TextButton(onClick={
+                    val value=balanceInput.toDoubleOrNull()
+                    if(value==null || value<0.01 || value>1000.0) balanceError="Enter a balance from 0.01 to 1000 SOL"
+                    else {
+                        val result=onResetBalance(value)
+                        if(result.isSuccess) balanceDialog=false else balanceError=result.exceptionOrNull()?.message ?: "Unable to reset paper balance"
+                    }
+                }) { Text("Set balance") }
+            },
+            dismissButton={ TextButton(onClick={balanceDialog=false}) { Text("Cancel") } }
+        )
     }
 }
 
