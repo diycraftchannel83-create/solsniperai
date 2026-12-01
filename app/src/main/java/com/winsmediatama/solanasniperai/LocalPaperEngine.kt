@@ -49,7 +49,7 @@ class LocalPaperEngine(context:Context) {
         val values=ContentValues().apply {
             put("id",id);put("token_address",tokenAddress);put("symbol",symbol);put("name",name);put("amount_sol",amountSol)
             put("entry_price",price);put("current_price",price);put("sl_percent",slPercent);put("tp1_percent",tp1Percent);put("tp2_percent",tp2Percent)
-            put("status","OPEN");put("created_at",now);putNull("closed_at");putNull("exit_price");put("realized_pnl_sol",0.0)
+            put("status","OPEN");put("created_at",now);putNull("closed_at");putNull("exit_price");put("realized_pnl_sol",0.0);put("tp1_hit",0);put("partial_pnl_sol",0.0)
         }
         db.writableDatabase.insertOrThrow("positions",null,values)
         journal(id,symbol,"ENTRY","Paper entry $amountSol SOL at $price")
@@ -63,6 +63,12 @@ class LocalPaperEngine(context:Context) {
         val values=ContentValues().apply { put("current_price",price) }
         db.writableDatabase.update("positions",values,"id=?",arrayOf(id))
         val percent=((price-pos.entryPrice)/pos.entryPrice)*100
+        if(!pos.tp1Hit && percent>=pos.takeProfit1Percent) {
+            val partial=pos.amountSol*0.5*((price-pos.entryPrice)/pos.entryPrice)
+            val values=ContentValues().apply { put("tp1_hit",1);put("partial_pnl_sol",partial) }
+            db.writableDatabase.update("positions",values,"id=?",arrayOf(id))
+            journal(id,pos.symbol,"TAKE_PROFIT_1","Simulated 50% partial exit at +"+percent+"%; realized partial PnL "+partial+" SOL")
+        }
         val exitReason=when {
             percent<=pos.stopLossPercent -> "STOP_LOSS"
             percent>=pos.takeProfit2Percent -> "TAKE_PROFIT_2"
@@ -75,7 +81,7 @@ class LocalPaperEngine(context:Context) {
         val pos=positions().firstOrNull{it.id==id}?:return Result.failure(IllegalArgumentException("Position not found"))
         if(pos.status!="OPEN") return Result.failure(IllegalStateException("Position is already closed"))
         if(price<=0 || !price.isFinite()) return Result.failure(IllegalArgumentException("Invalid exit price"))
-        val pnl=pos.amountSol*((price-pos.entryPrice)/pos.entryPrice)
+        val remainingFraction=if(pos.tp1Hit)0.5 else 1.0\n        val pnl=pos.partialPnlSol+(pos.amountSol*remainingFraction*((price-pos.entryPrice)/pos.entryPrice))
         val now=System.currentTimeMillis()
         val values=ContentValues().apply { put("status","CLOSED");put("current_price",price);put("closed_at",now);put("exit_price",price);put("realized_pnl_sol",pnl) }
         db.writableDatabase.update("positions",values,"id=?",arrayOf(id))
@@ -99,19 +105,19 @@ class LocalPaperEngine(context:Context) {
     }
 
     private fun android.database.Cursor.toPosition():PaperPosition=PaperPosition(
-        getString(0),getString(1),getString(2),getString(3),getDouble(4),getDouble(5),getDouble(6),getDouble(7),getDouble(8),getDouble(9),getString(10),getLong(11),getLongOrNull(12),getDoubleOrNull(13),getDouble(14)
+        getString(0),getString(1),getString(2),getString(3),getDouble(4),getDouble(5),getDouble(6),getDouble(7),getDouble(8),getDouble(9),getString(10),getLong(11),getLongOrNull(12),getDoubleOrNull(13),getDouble(14),getInt(15)==1,getDouble(16)
     )
     private fun android.database.Cursor.getStringOrNull(index:Int):String?=if(isNull(index))null else getString(index)
     private fun android.database.Cursor.getLongOrNull(index:Int):Long?=if(isNull(index))null else getLong(index)
     private fun android.database.Cursor.getDoubleOrNull(index:Int):Double?=if(isNull(index))null else getDouble(index)
 }
 
-private class PaperDb(context:Context):SQLiteOpenHelper(context,"solsniper_local.db",null,1) {
+private class PaperDb(context:Context):SQLiteOpenHelper(context,"solsniper_local.db",null,2) {
     override fun onCreate(db:SQLiteDatabase) {
-        db.execSQL("""CREATE TABLE positions(id TEXT PRIMARY KEY,token_address TEXT NOT NULL,symbol TEXT NOT NULL,name TEXT NOT NULL,amount_sol REAL NOT NULL,entry_price REAL NOT NULL,current_price REAL NOT NULL,sl_percent REAL NOT NULL,tp1_percent REAL NOT NULL,tp2_percent REAL NOT NULL,status TEXT NOT NULL,created_at INTEGER NOT NULL,closed_at INTEGER,exit_price REAL,realized_pnl_sol REAL NOT NULL)""")
+        db.execSQL("""CREATE TABLE positions(id TEXT PRIMARY KEY,token_address TEXT NOT NULL,symbol TEXT NOT NULL,name TEXT NOT NULL,amount_sol REAL NOT NULL,entry_price REAL NOT NULL,current_price REAL NOT NULL,sl_percent REAL NOT NULL,tp1_percent REAL NOT NULL,tp2_percent REAL NOT NULL,status TEXT NOT NULL,created_at INTEGER NOT NULL,closed_at INTEGER,exit_price REAL,realized_pnl_sol REAL NOT NULL,tp1_hit INTEGER NOT NULL DEFAULT 0,partial_pnl_sol REAL NOT NULL DEFAULT 0)""")
         db.execSQL("""CREATE TABLE journal(id TEXT PRIMARY KEY,position_id TEXT,symbol TEXT NOT NULL,event TEXT NOT NULL,details TEXT NOT NULL,timestamp INTEGER NOT NULL)""")
         db.execSQL("CREATE INDEX idx_positions_status ON positions(status)")
         db.execSQL("CREATE INDEX idx_journal_time ON journal(timestamp)")
     }
-    override fun onUpgrade(db:SQLiteDatabase,oldVersion:Int,newVersion:Int) {}
+    override fun onUpgrade(db:SQLiteDatabase,oldVersion:Int,newVersion:Int) {\n        if(oldVersion<2) { db.execSQL("ALTER TABLE positions ADD COLUMN tp1_hit INTEGER NOT NULL DEFAULT 0");db.execSQL("ALTER TABLE positions ADD COLUMN partial_pnl_sol REAL NOT NULL DEFAULT 0") }\n    }
 }
