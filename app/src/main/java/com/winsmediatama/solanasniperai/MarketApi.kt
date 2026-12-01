@@ -19,7 +19,7 @@ object MarketApi {
         Thread {
             var connection: HttpURLConnection? = null
             try {
-                val query = URLEncoder.encode("solana", "UTF-8")
+                val query = URLEncoder.encode("SOL", "UTF-8")
                 val url = URL("https://api.dexscreener.com/latest/dex/search/?q=$query")
                 connection = (url.openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"
