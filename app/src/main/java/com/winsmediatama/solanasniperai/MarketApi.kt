@@ -66,7 +66,6 @@ object MarketApi {
                     }
                 }
                 val sorted = candidates
-                    .filter { it.liquidity.removePrefix("$").removeSuffix("K").toDoubleOrNull()?.let { _ -> true } ?: true }
                     .sortedByDescending { it.score }
                     .distinctBy { it.symbol + it.name }
                     .take(30)
