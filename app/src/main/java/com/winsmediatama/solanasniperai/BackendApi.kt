@@ -40,8 +40,8 @@ object BackendApi {
                         score = item.optInt("momentum_score", 0),
                         price = item.optString("price_usd", "—"),
                         move = "${item.optDouble("price_change_1h_pct", 0.0)}%",
-                        liquidity = "$${item.optDouble("liquidity_usd", 0.0).toInt()}",
-                        volume = "$${item.optDouble("volume_24h_usd", 0.0).toInt()}",
+                        liquidity = "\${item.optDouble("liquidity_usd", 0.0).toInt()}",
+                        volume = "\${item.optDouble("volume_24h_usd", 0.0).toInt()}",
                         signal = "${item.optString("scanner_status", "WATCH")} · RISK $riskLevel"
                     ))
                 }
