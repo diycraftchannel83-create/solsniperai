@@ -3,6 +3,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+data class WalletSwapSignal(val wallet:String,val txHash:String,val tokenAddress:String,val symbol:String,val side:String,val usdValue:Double,val priceUsd:Double,val timestamp:Long)
 data class WalletRpcScan(val wallet:String,val signatures:Int,val swaps:Int,val activeDays:Int,val firstSeen:Long,val lastSeen:Long,val signals:List<WalletSwapSignal>)
 object SolanaWalletRpc {
  private val endpoints=listOf("https://api.mainnet.solana.com","https://solana-rpc.publicnode.com")
