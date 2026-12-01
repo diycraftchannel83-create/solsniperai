@@ -151,7 +151,7 @@ private fun Dashboard(running:Boolean,paper:Boolean,scanCount:Int,candidates:Lis
     LazyColumn(contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
         item { Hero() }
         item { Row(horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-            Metric("PAPER BALANCE","0.01000","SOL · virtual starting balance",Modifier.weight(1f),Cyan)
+            Metric("VIRTUAL START","0.01000","SOL · capital cap",Modifier.weight(1f),Cyan)
             Metric("TOTAL SIM PNL",String.format(java.util.Locale.US,"%+.5f",realizedPnl+totalUnrealized),"SOL · realized + unrealized",Modifier.weight(1f),if(realizedPnl+totalUnrealized>=0)Green else Red)
         } }
         item { Row(horizontalArrangement=Arrangement.spacedBy(10.dp)) {
@@ -267,7 +267,7 @@ private fun Positions(positions:List<PaperPosition>,onRefresh:()->Unit,onClose:(
     var confirmClose by remember { mutableStateOf<PaperPosition?>(null) }
     LazyColumn(contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
         item { Section("Paper Positions","LOCAL DATABASE") }
-        item { Text("Positions persist on this device. Prices update when refreshed; automatic SL/TP monitor will be added in the next phase.",color=Muted,fontSize=11.sp) }
+        item { Text("Positions persist on-device. WorkManager checks prices periodically (Android may defer background work); manual refresh is available. SL, TP2 and trailing-stop exits are simulated.",color=Muted,fontSize=11.sp) }
         item { OutlinedButton(onClick=onRefresh){Icon(Icons.Default.Refresh,contentDescription=null);Spacer(Modifier.width(5.dp));Text("Refresh local positions")} }
         val open=positions.filter{it.status=="OPEN"}
         if(open.isEmpty())item{Text("No open paper positions.",color=Muted,fontSize=11.sp)}
@@ -366,7 +366,7 @@ private fun PaperPositionCard(position:PaperPosition) {
             Mini("ENTRY",priceText(position.entryPrice))
             Mini("CURRENT",priceText(position.currentPrice))
             Mini("CHANGE",String.format(java.util.Locale.US,"%+.1f%%",position.changePercent),accent)
-            Mini("SIZE",String.format(java.util.Locale.US,"%.4f SOL",position.amountSol))
+            Mini("REMAINING",String.format(java.util.Locale.US,"%.4f SOL",position.amountSol*(if(position.tp1Hit)0.5 else 1.0)))
         }
         Spacer(Modifier.height(7.dp))
         Text("SL "+position.stopLossPercent+"% · TP1 +"+position.takeProfit1Percent+"%"+(if(position.tp1Hit)" ✓ partial taken" else "")+" · TP2 +"+position.takeProfit2Percent+"%",color=Muted,fontSize=9.sp)
