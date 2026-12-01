@@ -1,6 +1,6 @@
 package com.winsmediatama.solanasniperai
 
-import android.os.Bundle
+import android.os.Bundle\nimport androidx.compose.ui.platform.LocalContext
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.BorderStroke
@@ -55,10 +55,17 @@ private val demoPositions = listOf(
 
 @Composable
 private fun SniperRoot() {
+    val context=LocalContext.current
+    val paperEngine= remember { LocalPaperEngine(context) }
     var screen by remember { mutableStateOf(Screen.Dashboard) }
     var botRunning by remember { mutableStateOf(false) }
     var paperMode by remember { mutableStateOf(true) }
     var scanCount by remember { mutableIntStateOf(0) }
+    var scanTokens by remember { mutableStateOf<List<Token>>(emptyList()) }
+    var refreshLocal by remember { mutableIntStateOf(0) }
+    val localPositions=remember(refreshLocal) { paperEngine.positions() }
+    val journal=remember(refreshLocal) { paperEngine.journalEvents() }
+    val stats=remember(refreshLocal) { paperEngine.stats() }
     MaterialTheme(colorScheme = darkColorScheme(background=Night,surface=Panel,primary=Violet,secondary=Cyan)) {
         Scaffold(
             containerColor=Night,
@@ -69,24 +76,21 @@ private fun SniperRoot() {
                     val labels=listOf("Home","Scan","Signals","Positions","Journal","Settings")
                     val icons=listOf(Icons.Default.Dashboard,Icons.Default.Search,Icons.Default.Bolt,Icons.Default.ShowChart,Icons.Default.History,Icons.Default.Settings)
                     entries.forEachIndexed { index, entry ->
-                        NavigationBarItem(
-                            selected=screen==entry,
-                            onClick={screen=entry},
-                            icon={Icon(icons[index],contentDescription=labels[index])},
-                            label={Text(labels[index],fontSize=9.sp)},
-                            colors=NavigationBarItemDefaults.colors(selectedIconColor=Cyan,selectedTextColor=Cyan,indicatorColor=PanelBorder,unselectedIconColor=Muted,unselectedTextColor=Muted)
-                        )
+                        NavigationBarItem(selected=screen==entry,onClick={screen=entry},icon={Icon(icons[index],contentDescription=labels[index])},label={Text(labels[index],fontSize=9.sp)},colors=NavigationBarItemDefaults.colors(selectedIconColor=Cyan,selectedTextColor=Cyan,indicatorColor=PanelBorder,unselectedIconColor=Muted,unselectedTextColor=Muted))
                     }
                 }
             }
         ) { padding ->
             Box(Modifier.padding(padding).fillMaxSize()) {
                 when(screen) {
-                    Screen.Dashboard -> Dashboard(botRunning,paperMode,scanCount,onToggle={botRunning=it},onScan={scanCount++},onNavigate={screen=it})
-                    Screen.Scanner -> Scanner(onScan={scanCount++},scanCount=scanCount)
-                    Screen.Signals -> Signals()
-                    Screen.Positions -> Positions()
-                    Screen.Journal -> Journal()
+                    Screen.Dashboard -> Dashboard(botRunning,paperMode,scanCount,scanTokens,localPositions,stats.first,stats.second,onToggle={botRunning=it},onScan={scanCount++},onNavigate={screen=it})
+                    Screen.Scanner -> Scanner(onScan={scanCount++},scanCount=scanCount,onResults={scanTokens=it},onPaperEntry={token,amount ->
+                        val result=paperEngine.openPosition(token.tokenAddress,token.symbol,token.name,amount,token.priceUsd)
+                        result.onSuccess { refreshLocal++ }.onFailure { }
+                    })
+                    Screen.Signals -> Signals(scanTokens)
+                    Screen.Positions -> Positions(localPositions,onRefresh={refreshLocal++},onClose={position,price,reason -> paperEngine.closePosition(position.id,price,reason).onSuccess{refreshLocal++}})
+                    Screen.Journal -> Journal(journal)
                     Screen.Settings -> Settings(botRunning,paperMode,onRunning={botRunning=it},onPaper={paperMode=it})
                 }
             }
