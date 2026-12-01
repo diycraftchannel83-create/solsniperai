@@ -90,7 +90,7 @@ internal fun WalletRadar(context:Context) {
   }}
   item{Column(Modifier.fillMaxWidth().background(WalletPanel,RoundedCornerShape(14.dp)).padding(12.dp)){
    Text("ADD WALLET PERFORMANCE",color=WalletText,fontSize=12.sp,fontWeight=FontWeight.Bold)
-   OutlinedTextField(address,{address=it},label={Text("Wallet address")},singleLine=true,modifier=Modifier.fillMaxWidth())
+   OutlinedTextField(address,{address=it;analyticsVerified=false;analyticsSummary=null},label={Text("Wallet address")},singleLine=true,modifier=Modifier.fillMaxWidth())
    Row(horizontalArrangement=Arrangement.spacedBy(7.dp)){OutlinedTextField(wr,{wr=it},label={Text("Win rate %")},singleLine=true,modifier=Modifier.weight(1f));OutlinedTextField(pnl,{pnl=it},label={Text("Net PnL %")},singleLine=true,modifier=Modifier.weight(1f))}
    Row(horizontalArrangement=Arrangement.spacedBy(7.dp)){OutlinedTextField(trades,{trades=it},label={Text("Closed trades")},singleLine=true,modifier=Modifier.weight(1f));OutlinedTextField(dd,{dd=it},label={Text("Max DD %")},singleLine=true,modifier=Modifier.weight(1f))}
    Row(horizontalArrangement=Arrangement.spacedBy(7.dp)){OutlinedTextField(pf,{pf=it},label={Text("Profit factor")},singleLine=true,modifier=Modifier.weight(1f));OutlinedTextField(avgLoss,{avgLoss=it},label={Text("Avg loss %")},singleLine=true,modifier=Modifier.weight(1f))}
