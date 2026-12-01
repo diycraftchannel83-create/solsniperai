@@ -24,6 +24,7 @@ class LocalPaperEngine(context:Context) {
         val cursor=if(status==null)db.readableDatabase.rawQuery(sql,null) else db.readableDatabase.rawQuery(sql,arrayOf(status))
         return cursor.use{c->buildList{while(c.moveToNext())add(c.toPosition())}}
     }
+    @Synchronized
     fun openPosition(tokenAddress:String,symbol:String,name:String,amountSol:Double,price:Double,slPercent:Double=-20.0,tp1Percent:Double=75.0,tp2Percent:Double=100.0):Result<PaperPosition>{
         if(tokenAddress.isBlank())return Result.failure(IllegalArgumentException("Token address missing"))
         if(amountSol<=0||amountSol>0.01)return Result.failure(IllegalArgumentException("Position size must be >0 and <=0.01 SOL"))
@@ -34,6 +35,7 @@ class LocalPaperEngine(context:Context) {
         if(open.size>=3)return Result.failure(IllegalStateException("Maximum 3 open paper positions"))
         val allocated=open.sumOf{it.amountSol*(if(it.tp1Hit)0.5 else 1.0)}
         if(allocated+amountSol>0.01+1e-9)return Result.failure(IllegalStateException("Paper capital limit 0.01 SOL exceeded"))
+        if(availableBalanceSol()+1e-9<amountSol)return Result.failure(IllegalStateException("Insufficient virtual balance"))
         if(open.any{it.tokenAddress.equals(tokenAddress,true)})return Result.failure(IllegalStateException("Token already has an open position"))
         val id=UUID.randomUUID().toString();val now=System.currentTimeMillis()
         val values=ContentValues().apply{
@@ -41,10 +43,17 @@ class LocalPaperEngine(context:Context) {
             put("sl_percent",slPercent);put("tp1_percent",tp1Percent);put("tp2_percent",tp2Percent);put("status","OPEN");put("created_at",now);putNull("closed_at");putNull("exit_price")
             put("realized_pnl_sol",0.0);put("tp1_hit",0);put("partial_pnl_sol",0.0);put("trailing_high_price",price)
         }
-        db.writableDatabase.insertOrThrow("positions",null,values)
+        val writable=db.writableDatabase
+        writable.beginTransaction()
+        try {
+            writable.insertOrThrow("positions",null,values)
+            writable.execSQL("UPDATE wallet SET cash_balance=cash_balance-? WHERE id=1",arrayOf(amountSol))
+            writable.setTransactionSuccessful()
+        } finally { writable.endTransaction() }
         journal(id,symbol,"ENTRY","Paper entry "+amountSol+" SOL at "+price)
         return Result.success(positions("OPEN").first{it.id==id})
     }
+    @Synchronized
     fun updatePrice(id:String,price:Double){
         if(price<=0||!price.isFinite())return
         val position=positions().firstOrNull{it.id==id}?:return
@@ -54,15 +63,22 @@ class LocalPaperEngine(context:Context) {
         var tp1Now=position.tp1Hit
         if(!position.tp1Hit&&percent>=position.takeProfit1Percent){
             val partial=netPnl(position.amountSol*0.5,position.entryPrice,price)
-            db.writableDatabase.update("positions",ContentValues().apply{put("tp1_hit",1);put("partial_pnl_sol",partial);put("trailing_high_price",price)},"id=?",arrayOf(id))
-            journal(id,position.symbol,"TAKE_PROFIT_1","Simulated 50% partial exit at +"+String.format(java.util.Locale.US,"%.2f",percent)+"%; partial PnL "+partial+" SOL; trailing stop activated")
-            tp1Now=true
+            val writable=db.writableDatabase
+            writable.beginTransaction()
+            try {
+                val changed=writable.update("positions",ContentValues().apply{put("tp1_hit",1);put("partial_pnl_sol",partial);put("trailing_high_price",price)},"id=? AND tp1_hit=0 AND status='OPEN'",arrayOf(id))
+                if(changed==1)writable.execSQL("UPDATE wallet SET cash_balance=cash_balance+? WHERE id=1",arrayOf(position.amountSol*0.5+partial))
+                writable.setTransactionSuccessful()
+                tp1Now=changed==1
+            } finally { writable.endTransaction() }
+            if(tp1Now)journal(id,position.symbol,"TAKE_PROFIT_1","Simulated 50% partial exit at +"+String.format(java.util.Locale.US,"%.2f",percent)+"%; partial PnL "+partial+" SOL; proceeds credited to main balance; trailing stop activated")
         }
         val trailingHigh=if(tp1Now)maxOf(position.trailingHighPrice,price) else position.trailingHighPrice
         if(tp1Now&&trailingHigh>position.trailingHighPrice)db.writableDatabase.update("positions",ContentValues().apply{put("trailing_high_price",trailingHigh)},"id=?",arrayOf(id))
         val exitReason=when{percent<=position.stopLossPercent->"STOP_LOSS";percent>=position.takeProfit2Percent->"TAKE_PROFIT_2";tp1Now&&price<=trailingHigh*0.85->"TRAILING_STOP_15";else->null}
         if(exitReason!=null)closePosition(id,price,exitReason)
     }
+    @Synchronized
     fun closePosition(id:String,price:Double,reason:String="MANUAL"):Result<PaperPosition>{
         val position=positions().firstOrNull{it.id==id}?:return Result.failure(IllegalArgumentException("Position not found"))
         if(position.status!="OPEN")return Result.failure(IllegalStateException("Position already closed"))
@@ -71,8 +87,15 @@ class LocalPaperEngine(context:Context) {
         val pnl=position.partialPnlSol+netPnl(position.amountSol*remaining,position.entryPrice,price)
         val now=System.currentTimeMillis()
         val values=ContentValues().apply{put("status","CLOSED");put("current_price",price);put("closed_at",now);put("exit_price",price);put("realized_pnl_sol",pnl)}
-        db.writableDatabase.update("positions",values,"id=?",arrayOf(id))
-        journal(id,position.symbol,reason,"Exit at "+price+"; total simulated PnL "+pnl+" SOL")
+        val writable=db.writableDatabase
+        writable.beginTransaction()
+        try {
+            val changed=writable.update("positions",values,"id=? AND status='OPEN'",arrayOf(id))
+            if(changed!=1)return Result.failure(IllegalStateException("Position already closed"))
+            writable.execSQL("UPDATE wallet SET cash_balance=cash_balance+? WHERE id=1",arrayOf(position.amountSol*remaining+pnl-position.partialPnlSol))
+            writable.setTransactionSuccessful()
+        } finally { writable.endTransaction() }
+        journal(id,position.symbol,reason,"Exit at "+price+"; total simulated PnL "+pnl+" SOL; final proceeds credited to main balance")
         return Result.success(positions().first{it.id==id})
     }
     fun journalEvents():List<JournalEvent>{
@@ -92,6 +115,14 @@ class LocalPaperEngine(context:Context) {
         return amount*(adjustedRatio-1.0)
     }
 
+    fun availableBalanceSol():Double {
+        val c=db.readableDatabase.rawQuery("SELECT cash_balance FROM wallet WHERE id=1",null)
+        return c.use{if(it.moveToFirst())it.getDouble(0)else 0.01}
+    }
+    fun equitySol():Double {
+        val open=positions("OPEN")
+        return availableBalanceSol()+open.sumOf { it.amountSol*(if(it.tp1Hit)0.5 else 1.0)+it.unrealizedPnlSol }
+    }
     fun stats():Triple<Int,Double,Double>{
         val all=positions();val closed=all.filter{it.status=="CLOSED"};val wins=closed.count{it.realizedPnlSol>0}
         return Triple(all.count{it.status=="OPEN"},closed.sumOf{it.realizedPnlSol}+all.filter{it.status=="OPEN"}.sumOf{it.partialPnlSol},if(closed.isEmpty())0.0 else wins.toDouble()/closed.size*100)
@@ -105,12 +136,20 @@ class LocalPaperEngine(context:Context) {
     private fun android.database.Cursor.getLongOrNull(i:Int):Long?=if(isNull(i))null else getLong(i)
     private fun android.database.Cursor.getDoubleOrNull(i:Int):Double?=if(isNull(i))null else getDouble(i)
 }
-private class PaperDb(context:Context):SQLiteOpenHelper(context,"solsniper_local.db",null,3){
+private class PaperDb(context:Context):SQLiteOpenHelper(context,"solsniper_local.db",null,4){
     override fun onCreate(db:SQLiteDatabase){
         db.execSQL("CREATE TABLE positions(id TEXT PRIMARY KEY,token_address TEXT NOT NULL,symbol TEXT NOT NULL,name TEXT NOT NULL,amount_sol REAL NOT NULL,entry_price REAL NOT NULL,current_price REAL NOT NULL,sl_percent REAL NOT NULL,tp1_percent REAL NOT NULL,tp2_percent REAL NOT NULL,status TEXT NOT NULL,created_at INTEGER NOT NULL,closed_at INTEGER,exit_price REAL,realized_pnl_sol REAL NOT NULL,tp1_hit INTEGER NOT NULL DEFAULT 0,partial_pnl_sol REAL NOT NULL DEFAULT 0,trailing_high_price REAL NOT NULL DEFAULT 0)")
         db.execSQL("CREATE TABLE journal(id TEXT PRIMARY KEY,position_id TEXT,symbol TEXT NOT NULL,event TEXT NOT NULL,details TEXT NOT NULL,timestamp INTEGER NOT NULL)")
+        db.execSQL("CREATE TABLE wallet(id INTEGER PRIMARY KEY CHECK(id=1),initial_balance REAL NOT NULL,cash_balance REAL NOT NULL)")
+        db.execSQL("INSERT INTO wallet(id,initial_balance,cash_balance) VALUES(1,0.01,0.01)")
         db.execSQL("CREATE INDEX idx_positions_status ON positions(status)");db.execSQL("CREATE INDEX idx_journal_time ON journal(timestamp)")
     }
     override fun onUpgrade(db:SQLiteDatabase,oldVersion:Int,newVersion:Int){if(oldVersion<2){db.execSQL("ALTER TABLE positions ADD COLUMN tp1_hit INTEGER NOT NULL DEFAULT 0");db.execSQL("ALTER TABLE positions ADD COLUMN partial_pnl_sol REAL NOT NULL DEFAULT 0")}
-        if(oldVersion<3){db.execSQL("ALTER TABLE positions ADD COLUMN trailing_high_price REAL NOT NULL DEFAULT 0");db.execSQL("UPDATE positions SET trailing_high_price=current_price")}}
+        if(oldVersion<3){db.execSQL("ALTER TABLE positions ADD COLUMN trailing_high_price REAL NOT NULL DEFAULT 0");db.execSQL("UPDATE positions SET trailing_high_price=current_price")}
+        if(oldVersion<4){
+            db.execSQL("CREATE TABLE wallet(id INTEGER PRIMARY KEY CHECK(id=1),initial_balance REAL NOT NULL,cash_balance REAL NOT NULL)")
+            db.execSQL("INSERT INTO wallet(id,initial_balance,cash_balance) VALUES(1,0.01,0.01)")
+            db.execSQL("UPDATE wallet SET cash_balance=0.01-COALESCE((SELECT SUM(amount_sol) FROM positions),0)+COALESCE((SELECT SUM(amount_sol+realized_pnl_sol) FROM positions WHERE status='CLOSED'),0)+COALESCE((SELECT SUM(amount_sol*0.5+partial_pnl_sol) FROM positions WHERE status='OPEN' AND tp1_hit=1),0)")
+        }
+    }
 }
