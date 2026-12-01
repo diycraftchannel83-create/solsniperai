@@ -13,7 +13,10 @@ class PaperEngineTests(unittest.TestCase):
 
     def test_create_and_close_position_persists_and_calculates_pnl(self):
         opened = paper_engine.create_position("token-address-test-123456789", "TEST", 0.005, 2.0, 20, 75)
-        self.assertEqual(opened["status"], "OPEN")\n        self.assertAlmostEqual(opened["current_price"], 2.0)\n        refreshed = paper_engine.update_price(opened["id"], 2.2)\n        self.assertAlmostEqual(refreshed["current_price"], 2.2)
+        self.assertEqual(opened["status"], "OPEN")
+        self.assertAlmostEqual(opened["current_price"], 2.0)
+        refreshed = paper_engine.update_price(opened["id"], 2.2)
+        self.assertAlmostEqual(refreshed["current_price"], 2.2)
         self.assertAlmostEqual(opened["stop_loss_price"], 1.6)
         self.assertAlmostEqual(opened["take_profit_price"], 3.5)
         closed = paper_engine.close_position(opened["id"], 2.5, "test close")
