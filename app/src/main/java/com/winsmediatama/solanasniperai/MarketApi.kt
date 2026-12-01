@@ -39,7 +39,7 @@ object MarketApi {
                     val sells=txns?.optInt("sells",0)?:0
                     val score=scorePair(liquidity,volume,change,change5m,buys,sells)
                     val createdAt=pair.optLong("pairCreatedAt",0L)
-                    val pairAgeMinutes=if(createdAt>0)((System.currentTimeMillis()-createdAt)/60000).coerceAtLeast(0) else -1
+                    val pairAgeMinutes=if(createdAt>0)(((System.currentTimeMillis()-createdAt)/60000).coerceAtLeast(0)).toInt() else -1
                     val risk=riskLabel(liquidity,change,change5m,buys,sells,pairAgeMinutes)
                     val status=when {
                         liquidity<5000 -> "REJECT · LOW LIQUIDITY"
