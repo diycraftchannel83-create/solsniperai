@@ -58,7 +58,6 @@ internal fun WalletRadar(context:Context) {
  var copyAmount by remember{mutableStateOf(prefs.getString("copy_amount","0.05")?: "0.05")}
  var maxWallet by remember{mutableStateOf(prefs.getString("max_wallet_position","0.25")?: "0.25")}
  var dailyStop by remember{mutableStateOf(prefs.getString("daily_loss_limit","0.5")?: "0.5")}
- var birdeyeKey by remember{mutableStateOf(prefs.getString("birdeye_key","")?: "")}
  var analyticsSummary by remember{mutableStateOf<String?>(null)}
  var analyticsVerified by remember{mutableStateOf(false)}
  var analyticsBusy by remember{mutableStateOf(false)}
@@ -68,27 +67,24 @@ internal fun WalletRadar(context:Context) {
  fun saveWallets(list:List<TrackedWallet>){val a=JSONArray();list.forEach{w->a.put(JSONObject().put("address",w.address).put("wr",w.winRate).put("pnl",w.netPnlPercent).put("trades",w.trades).put("dd",w.maxDrawdown).put("pf",w.profitFactor).put("avgLoss",w.avgLossPercent).put("age",w.ageDays).put("active",w.activeDays30).put("verified",w.analyticsVerified))};prefs.edit().putString("wallets",a.toString()).apply();wallets=list}
  fun saveCriteria(c:WalletCriteria){prefs.edit().putString("criteria",JSONObject().put("wr",c.minWinRate).put("pnl",c.minNetPnl).put("trades",c.minTrades).put("dd",c.maxDrawdown).put("pf",c.minProfitFactor).put("loss",c.maxAvgLoss).put("age",c.minAgeDays).put("active",c.minActiveDays).toString()).apply();criteria=c}
  LazyColumn(contentPadding=PaddingValues(14.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
-  item{Column(Modifier.fillMaxWidth().background(WalletPanel,RoundedCornerShape(18.dp)).border(1.dp,WalletCyan.copy(alpha=.35f),RoundedCornerShape(18.dp)).padding(15.dp)){Text("SMART WALLET RADAR",color=WalletCyan,fontSize=10.sp,fontWeight=FontWeight.Bold);Text("Performance Ranking · Paper Follow",color=WalletText,fontSize=17.sp,fontWeight=FontWeight.Bold);Text("Birdeye API can verify PnL, win rate and trades. Drawdown, profit factor, loss, wallet age and activity remain user-entered until fully derived from complete history.",color=WalletMuted,fontSize=10.sp,modifier=Modifier.padding(top=6.dp))}}
+  item{Column(Modifier.fillMaxWidth().background(WalletPanel,RoundedCornerShape(18.dp)).border(1.dp,WalletCyan.copy(alpha=.35f),RoundedCornerShape(18.dp)).padding(15.dp)){Text("SMART WALLET RADAR",color=WalletCyan,fontSize=10.sp,fontWeight=FontWeight.Bold);Text("Performance Ranking · Paper Follow",color=WalletText,fontSize=17.sp,fontWeight=FontWeight.Bold);Text("Public RPC wallet scanner without API keys. PnL, win rate, drawdown and profit factor are not reliably reconstructed from limited history.",color=WalletMuted,fontSize=10.sp,modifier=Modifier.padding(top=6.dp))}}
   item{Row(horizontalArrangement=Arrangement.spacedBy(7.dp)){WalletMetric("TRACKED",wallets.size.toString(),Modifier.weight(1f));WalletMetric("QUALIFIED",wallets.count{qualified(it,criteria)}.toString(),Modifier.weight(1f));WalletMetric("PAPER FOLLOW",if(paperFollow)"ON" else "OFF",Modifier.weight(1f))}}
   item{Column(Modifier.fillMaxWidth().background(WalletPanel,RoundedCornerShape(14.dp)).border(1.dp,WalletCyan.copy(alpha=.3f),RoundedCornerShape(14.dp)).padding(12.dp)){
-   Text("REAL ON-CHAIN ANALYTICS · BIRDEYE",color=WalletCyan,fontWeight=FontWeight.Bold,fontSize=11.sp)
-   Text("Connect a Birdeye API key. Wallet PnL, win rate and trade-count data will be pulled from API. API key is stored locally in app preferences.",color=WalletMuted,fontSize=9.sp)
-   OutlinedTextField(birdeyeKey,{birdeyeKey=it;prefs.edit().putString("birdeye_key",it).apply()},label={Text("Birdeye API key")},singleLine=true,modifier=Modifier.fillMaxWidth())
-   Button(enabled=!analyticsBusy&&birdeyeKey.isNotBlank()&&address.isNotBlank(),onClick={
+   Text("DIRECT ON-CHAIN WALLET SCANNER · NO API KEY",color=WalletCyan,fontWeight=FontWeight.Bold,fontSize=11.sp)
+   Text("Scan wallet signatures and parsed token balance changes through public Solana RPC. RPC limits apply; reconstructed analytics are incomplete and cannot reliably verify PnL, drawdown or win rate.",color=WalletMuted,fontSize=9.sp)
+   Button(enabled=!analyticsBusy&&address.isNotBlank(),onClick={
     analyticsBusy=true;analyticsSummary=null
     scope.launch{
-     val result=withContext(Dispatchers.IO){runCatching{BirdeyeWalletApi.analyze(birdeyeKey,address.trim(),"all")}}
-     result.onSuccess{a->
-      wr=String.format(Locale.US,"%.2f",a.winRate);pnl=String.format(Locale.US,"%.2f",a.netPnlPercent)
-      trades=a.tradeCount.toString()
-      analyticsVerified=true
-      analyticsSummary="REAL API · Win rate %.2f%% · Trades %d · Realized PnL $%.2f · Unrealized $%.2f · Tokens %d".format(Locale.US,a.winRate,a.tradeCount,a.realizedPnlUsd,a.unrealizedPnlUsd,a.tokenRows.length())
-      message="Birdeye analytics loaded. Other quality metrics still need verified calculation."
-     }.onFailure{analyticsSummary="API error: "+(it.message?: "unknown error")}
+     val result=withContext(Dispatchers.IO){runCatching{SolanaWalletRpc.scan(address.trim(),0,100)}}
+     result.onSuccess{scan->
+      trades=scan.swaps.toString();active=scan.activeDays.toString();analyticsVerified=false
+      analyticsSummary="RPC scan complete · ${scan.signatures} signatures · ${scan.swaps} token balance changes · ${scan.activeDays} active days. Performance metrics remain unverified."
+      message="RPC scan finished. Performance metrics still require review."
+     }.onFailure{analyticsSummary="RPC scan error: "+(it.message?: "unknown error")}
      analyticsBusy=false
     }
-   },modifier=Modifier.fillMaxWidth()){Text(if(analyticsBusy)"FETCHING WALLET ANALYTICS…" else "ANALYZE WALLET ON-CHAIN")}
-   analyticsSummary?.let{Text(it,color=if(it.startsWith("API error"))WalletRed else WalletGreen,fontSize=10.sp,modifier=Modifier.padding(top=6.dp))}
+   },modifier=Modifier.fillMaxWidth()){Text(if(analyticsBusy)"SCANNING PUBLIC RPC…" else "SCAN WALLET ON-CHAIN")}
+   analyticsSummary?.let{Text(it,color=if(it.startsWith("RPC scan error"))WalletRed else WalletGreen,fontSize=10.sp,modifier=Modifier.padding(top=6.dp))}
   }}
   item{Column(Modifier.fillMaxWidth().background(WalletPanel,RoundedCornerShape(14.dp)).padding(12.dp)){
    Text("ADD WALLET PERFORMANCE",color=WalletText,fontSize=12.sp,fontWeight=FontWeight.Bold)
@@ -104,25 +100,25 @@ internal fun WalletRadar(context:Context) {
     else{saveWallets(wallets+TrackedWallet(address.trim(),v0,v1,n,v2,v3,v4,a,act,analyticsVerified));address="";message="Added. Verify against actual on-chain history."}},modifier=Modifier.fillMaxWidth()){Text("ADD / SCORE WALLET")}
    message?.let{Text(it,color=WalletCyan,fontSize=10.sp,modifier=Modifier.padding(top=5.dp))}
   }}
-  item{Column{Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){Text("SHOW QUALIFIED ONLY",color=WalletText,fontSize=11.sp,modifier=Modifier.weight(1f));Switch(onlyQualified,{onlyQualified=it})};Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){Text("PAPER FOLLOW MODE",color=WalletText,fontSize=11.sp,modifier=Modifier.weight(1f));Switch(paperFollow,{paperFollow=it;prefs.edit().putBoolean("paper_follow",it).apply()})};Text("Toggle only saves intent; automated trade mirroring is not connected.",color=WalletMuted,fontSize=9.sp);TextButton(onClick={showCriteria=!showCriteria}){Text(if(showCriteria)"HIDE QUALITY GATE" else "EDIT QUALITY GATE")}}}
+  item{Column{Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){Text("SHOW QUALIFIED ONLY",color=WalletText,fontSize=11.sp,modifier=Modifier.weight(1f));Switch(onlyQualified,{onlyQualified=it})};Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){Text("PAPER FOLLOW MODE",color=WalletText,fontSize=11.sp,modifier=Modifier.weight(1f));Switch(paperFollow,{paperFollow=it;prefs.edit().putBoolean("paper_follow",it).apply()})};Text("Paper follow polls tracked wallets through public RPC. Simulation only.",color=WalletMuted,fontSize=9.sp);TextButton(onClick={showCriteria=!showCriteria}){Text(if(showCriteria)"HIDE QUALITY GATE" else "EDIT QUALITY GATE")}}}
   if(showCriteria)item{Column(Modifier.fillMaxWidth().background(WalletPanel,RoundedCornerShape(14.dp)).padding(12.dp)){
    Text("QUALITY GATE THRESHOLDS",color=WalletCyan,fontWeight=FontWeight.Bold,fontSize=11.sp)
    var cWr by remember(criteria){mutableStateOf(criteria.minWinRate.toString())};var cPnl by remember(criteria){mutableStateOf(criteria.minNetPnl.toString())};var cTrades by remember(criteria){mutableStateOf(criteria.minTrades.toString())};var cDd by remember(criteria){mutableStateOf(criteria.maxDrawdown.toString())};var cPf by remember(criteria){mutableStateOf(criteria.minProfitFactor.toString())};var cLoss by remember(criteria){mutableStateOf(criteria.maxAvgLoss.toString())};var cAge by remember(criteria){mutableStateOf(criteria.minAgeDays.toString())};var cActive by remember(criteria){mutableStateOf(criteria.minActiveDays.toString())}
    OutlinedTextField(cWr,{cWr=it},label={Text("Minimum win rate %")},singleLine=true,modifier=Modifier.fillMaxWidth());OutlinedTextField(cPnl,{cPnl=it},label={Text("Minimum net PnL %")},singleLine=true,modifier=Modifier.fillMaxWidth());OutlinedTextField(cTrades,{cTrades=it},label={Text("Minimum closed trades")},singleLine=true,modifier=Modifier.fillMaxWidth());OutlinedTextField(cDd,{cDd=it},label={Text("Maximum drawdown %")},singleLine=true,modifier=Modifier.fillMaxWidth());OutlinedTextField(cPf,{cPf=it},label={Text("Minimum profit factor")},singleLine=true,modifier=Modifier.fillMaxWidth());OutlinedTextField(cLoss,{cLoss=it},label={Text("Maximum avg loss %")},singleLine=true,modifier=Modifier.fillMaxWidth());OutlinedTextField(cAge,{cAge=it},label={Text("Minimum wallet age days")},singleLine=true,modifier=Modifier.fillMaxWidth());OutlinedTextField(cActive,{cActive=it},label={Text("Minimum active days / 30")},singleLine=true,modifier=Modifier.fillMaxWidth())
    Button(onClick={saveCriteria(WalletCriteria(cWr.toDoubleOrNull()?:criteria.minWinRate,cPnl.toDoubleOrNull()?:criteria.minNetPnl,cTrades.toIntOrNull()?:criteria.minTrades,cDd.toDoubleOrNull()?:criteria.maxDrawdown,cPf.toDoubleOrNull()?:criteria.minProfitFactor,cLoss.toDoubleOrNull()?:criteria.maxAvgLoss,cAge.toIntOrNull()?:criteria.minAgeDays,cActive.toIntOrNull()?:criteria.minActiveDays))},modifier=Modifier.fillMaxWidth()){Text("SAVE QUALITY GATE")}
   }}
-  item{Column(Modifier.fillMaxWidth().background(WalletPanel,RoundedCornerShape(14.dp)).padding(12.dp)){Text("PAPER COPY RISK SETTINGS",color=WalletCyan,fontWeight=FontWeight.Bold,fontSize=11.sp);Text("Saved configuration only. Copy execution engine is not implemented.",color=WalletMuted,fontSize=9.sp)
+  item{Column(Modifier.fillMaxWidth().background(WalletPanel,RoundedCornerShape(14.dp)).padding(12.dp)){Text("PAPER COPY RISK SETTINGS",color=WalletCyan,fontWeight=FontWeight.Bold,fontSize=11.sp);Text("Keyless public-RPC paper copy monitor. Simulation only; public RPC is rate-limited.",color=WalletMuted,fontSize=9.sp)
    OutlinedTextField(balance,{balance=it;prefs.edit().putString("paper_balance",it).apply()},label={Text("Initial balance (SOL)")},singleLine=true,modifier=Modifier.fillMaxWidth());OutlinedTextField(copyAmount,{copyAmount=it;prefs.edit().putString("copy_amount",it).apply()},label={Text("Copy amount / trade (SOL)")},singleLine=true,modifier=Modifier.fillMaxWidth());OutlinedTextField(maxWallet,{maxWallet=it;prefs.edit().putString("max_wallet_position",it).apply()},label={Text("Max position per wallet (SOL)")},singleLine=true,modifier=Modifier.fillMaxWidth());OutlinedTextField(dailyStop,{dailyStop=it;prefs.edit().putString("daily_loss_limit",it).apply()},label={Text("Daily loss stop (SOL)")},singleLine=true,modifier=Modifier.fillMaxWidth())
   }}
   item{Text("LEADERBOARD · SCORE 0–100",color=WalletCyan,fontSize=11.sp,fontWeight=FontWeight.Bold)}
   if(shown.isEmpty())item{Text(if(onlyQualified)"No candidates pass all quality criteria." else "Add wallet candidates to begin.",color=WalletMuted,fontSize=11.sp)}
   items(shown,key={it.address}){w->val q=qualified(w,criteria);Column(Modifier.fillMaxWidth().background(WalletPanel,RoundedCornerShape(14.dp)).border(1.dp,if(q)WalletGreen.copy(alpha=.35f)else WalletBorder,RoundedCornerShape(14.dp)).padding(12.dp)){
-   Row{Column(Modifier.weight(1f)){Text(w.address.take(6)+"…"+w.address.takeLast(6),color=WalletText,fontWeight=FontWeight.Bold,fontSize=12.sp);Text(if(q)"QUALIFIED · API VERIFIED" else if(w.analyticsVerified)"VERIFIED DATA · GATE FAIL" else "UNVERIFIED · WATCHLIST",color=if(q)WalletGreen else WalletMuted,fontSize=9.sp)};Text("${walletScore(w)}/100",color=WalletCyan,fontWeight=FontWeight.ExtraBold,fontSize=20.sp)}
+   Row{Column(Modifier.weight(1f)){Text(w.address.take(6)+"…"+w.address.takeLast(6),color=WalletText,fontWeight=FontWeight.Bold,fontSize=12.sp);Text(if(q)"QUALIFIED · RPC SCANNED" else if(w.analyticsVerified)"RPC SCAN · GATE FAIL" else "UNVERIFIED · WATCHLIST",color=if(q)WalletGreen else WalletMuted,fontSize=9.sp)};Text("${walletScore(w)}/100",color=WalletCyan,fontWeight=FontWeight.ExtraBold,fontSize=20.sp)}
    Spacer(Modifier.height(7.dp));Row(horizontalArrangement=Arrangement.spacedBy(5.dp),modifier=Modifier.fillMaxWidth()){WalletMetric("WIN RATE",String.format(Locale.US,"%.1f%%",w.winRate),Modifier.weight(1f));WalletMetric("NET PNL",String.format(Locale.US,"%+.1f%%",w.netPnlPercent),Modifier.weight(1f));WalletMetric("TRADES",w.trades.toString(),Modifier.weight(1f))}
    Spacer(Modifier.height(5.dp));Row(horizontalArrangement=Arrangement.spacedBy(5.dp),modifier=Modifier.fillMaxWidth()){WalletMetric("MAX DD",String.format(Locale.US,"%.1f%%",w.maxDrawdown),Modifier.weight(1f));WalletMetric("PF",String.format(Locale.US,"%.2f",w.profitFactor),Modifier.weight(1f));WalletMetric("AVG LOSS",String.format(Locale.US,"%.1f%%",w.avgLossPercent),Modifier.weight(1f))}
    Text("Age ${w.ageDays}d · active ${w.activeDays30}/30d",color=WalletMuted,fontSize=9.sp,modifier=Modifier.padding(top=5.dp));Text("Score weights: Win rate 25 · PnL 25 · PF 15 · drawdown 15 · sample/activity 10 · loss control 10",color=WalletMuted,fontSize=8.sp,modifier=Modifier.padding(top=3.dp));TextButton(onClick={saveWallets(wallets.filterNot{it.address==w.address})}){Text("REMOVE",color=WalletRed)}
   }} 
-  item{Column(Modifier.fillMaxWidth().background(Color(0xFF2A1B26),RoundedCornerShape(14.dp)).padding(12.dp)){Text("DATA / EXECUTION SAFETY",color=WalletRed,fontWeight=FontWeight.Bold,fontSize=11.sp);Text("Wallet is QUALIFIED only if every gate passes: win rate, net PnL, trade count, drawdown, PF, average loss, wallet age and activity. Metrics are manual/unverified; net-of-fees data is not assured. On-chain analytics and paper-copy execution are not integrated. No private keys or real trades.",color=WalletMuted,fontSize=10.sp)}}
+  item{Column(Modifier.fillMaxWidth().background(Color(0xFF2A1B26),RoundedCornerShape(14.dp)).padding(12.dp)){Text("DATA / EXECUTION SAFETY",color=WalletRed,fontWeight=FontWeight.Bold,fontSize=11.sp);Text("Wallet is QUALIFIED only when all configured gates pass. RPC scan data may be incomplete; PnL, win rate, drawdown and PF remain unverified/manual. Public RPC is rate-limited. Paper copy only; no private keys or real trades.",color=WalletMuted,fontSize=10.sp)}}
  }
 }
 @Composable
