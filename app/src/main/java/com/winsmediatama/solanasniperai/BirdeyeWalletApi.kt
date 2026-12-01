@@ -69,17 +69,24 @@ object BirdeyeWalletApi {
             val tx=items.optJSONObject(i)?:continue
             val hash=tx.optString("tx_hash",tx.optString("txHash",tx.optString("signature","")))
             val ts=tx.optLong("block_unix_time",tx.optLong("blockTime",tx.optLong("timestamp",0L)))
+            if(hash.isBlank())continue
+            val base=tx.optJSONObject("base")
+            val quote=tx.optJSONObject("quote")
+            val nativeQuotes=setOf("So11111111111111111111111111111111111111112","EPjFWdd5AufqSSqeM2qY6mW8Fq8d4p5a1b2c3d4e5","Es9vMFrzaCER1aKkVJ9J7WZ9gN2vKqz6rXq4mY2x")
+            val legs=listOfNotNull(base,quote)
+            val candidate=legs.firstOrNull{!nativeQuotes.contains(it.optString("address"))&&it.optString("address").isNotBlank()}?:base?:quote
+            val token=candidate?.optString("address",tx.optString("token_address",tx.optString("tokenAddress","")))?:tx.optString("token_address",tx.optString("tokenAddress",""))
+            if(token.isBlank())continue
+            val swapType=candidate?.optString("type_swap","")?.lowercase().orEmpty()
             val side=tx.optString("side",tx.optString("tx_type",tx.optString("type",""))).uppercase()
-            val token=tx.optString("token_address",tx.optString("tokenAddress",tx.optString("address",tx.optString("mint",""))))
-            if(hash.isBlank()||token.isBlank())continue
-            val symbol=tx.optString("symbol",tx.optString("token_symbol","TOKEN"))
-            val price=firstNumber(tx,"price","price_usd","priceUsd","token_price")
-            val usd=firstNumber(tx,"volume_usd","amount_usd","value_usd","usd_value")
             val normalizedSide=when {
-                side.contains("BUY")||side.contains("IN") -> "BUY"
-                side.contains("SELL")||side.contains("OUT") -> "SELL"
-                else -> side
+                swapType=="to"||side.contains("BUY")||side.contains("IN") -> "BUY"
+                swapType=="from"||side.contains("SELL")||side.contains("OUT") -> "SELL"
+                else -> ""
             }
+            val symbol=candidate?.optString("symbol",tx.optString("symbol",tx.optString("token_symbol","TOKEN")))?:tx.optString("symbol","TOKEN")
+            val price=firstNumber(candidate?:tx,"price","price_usd","priceUsd","token_price")
+            val usd=firstNumber(tx,"volume_usd","amount_usd","value_usd","usd_value","volumeUsd")
             result.add(WalletSwapSignal(wallet,hash,token,symbol,normalizedSide,usd,price,ts))
         }
         return result
