@@ -12,8 +12,6 @@ object WalletCopyMonitor {
     suspend fun poll(context:Context,engine:LocalPaperEngine,maxPositions:Int):WalletCopyRun=withContext(Dispatchers.IO){
         val prefs=context.getSharedPreferences("wallet_radar",Context.MODE_PRIVATE)
         if(!prefs.getBoolean("paper_follow",false))return@withContext WalletCopyRun(0,0,0,"Paper follow disabled")
-        val apiKey=prefs.getString("birdeye_key","")?.trim().orEmpty()
-        if(apiKey.isBlank())return@withContext WalletCopyRun(0,0,0,"Birdeye API key missing")
         val wallets=try{JSONArray(prefs.getString("wallets","[]"))}catch(_:Exception){JSONArray()}
         if(wallets.length()==0)return@withContext WalletCopyRun(0,0,0,"No tracked wallets")
         val criteria=try{JSONObject(prefs.getString("criteria","{}"))}catch(_:Exception){JSONObject()}
@@ -42,7 +40,7 @@ object WalletCopyMonitor {
             val cursorKey="wallet_cursor_"+addr
             var cursor=prefs.getLong(cursorKey,0L)
             if(cursor==0L){cursor=System.currentTimeMillis()/1000-30;prefs.edit().putLong(cursorKey,cursor).apply()}
-            val signals=try{BirdeyeWalletApi.recentSwaps(apiKey,addr,cursor)}catch(e:Exception){messages.add(addr.take(6)+": "+(e.message?: "API error"));continue}
+            val signals=try{SolanaWalletRpc.recentSwaps(addr,cursor)}catch(e:Exception){messages.add(addr.take(6)+": "+(e.message?: "API error"));continue}
             if(signals.isEmpty())continue
             val newCursor=signals.maxOfOrNull{it.timestamp}?:cursor
             for(sig in signals.sortedBy{it.timestamp}){
