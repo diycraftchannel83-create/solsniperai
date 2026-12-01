@@ -47,7 +47,7 @@ class MainActivity : ComponentActivity() {
 }
 
 private enum class Screen { Dashboard, Scanner, Signals, Positions, Journal, Settings }
-data class Token(val symbol:String,val name:String,val score:Int,val price:String,val move:String,val liquidity:String,val volume:String,val signal:String,val tokenAddress:String="",val priceUsd:Double=0.0,val pairAddress:String="")
+data class Token(val symbol:String,val name:String,val score:Int,val price:String,val move:String,val liquidity:String,val volume:String,val signal:String,val tokenAddress:String="",val priceUsd:Double=0.0,val pairAddress:String="",val solUsdPrice:Double=0.0)
 
 @Composable
 private fun SniperRoot() {
@@ -82,7 +82,7 @@ private fun SniperRoot() {
                     for(token in eligible) {
                         if(open.size>=maxPositions) break
                         if(open.any{it.tokenAddress.equals(token.tokenAddress,true)})continue
-                        val entry=paperEngine.openPosition(token.tokenAddress,token.symbol,token.name,0.002,token.priceUsd,maxPositions)
+                        val entry=paperEngine.openPosition(token.tokenAddress,token.symbol,token.name,0.002,token.priceUsd,maxPositions,solUsdPrice=token.solUsdPrice)
                         if(entry.isSuccess)open=paperEngine.positions("OPEN")
                     }
                     refreshLocal++
@@ -124,7 +124,7 @@ private fun SniperRoot() {
                 when(screen) {
                     Screen.Dashboard -> Dashboard(botRunning,paperMode,scanCount,scanTokens,localPositions,stats.first,stats.second,paperEngine.equitySol(),paperEngine.availableBalanceSol(),onToggle={botRunning=it},onScan={scanCount++;MarketApi.scanSolana { scanResult -> scanResult.onSuccess { scanTokens=it } }},onNavigate={screen=it})
                     Screen.Scanner -> Scanner(paperEnabled=paperMode,onScan={scanCount++},scanCount=scanCount,onResults={scanTokens=it},onPaperEntry={token,amount ->
-                        val result=paperEngine.openPosition(token.tokenAddress,token.symbol,token.name,amount,token.priceUsd,maxPositions)
+                        val result=paperEngine.openPosition(token.tokenAddress,token.symbol,token.name,amount,token.priceUsd,maxPositions,solUsdPrice=token.solUsdPrice)
                         result.onSuccess { refreshLocal++ }
                         result
                     })
@@ -388,12 +388,14 @@ private fun PaperPositionCard(position:PaperPosition) {
         }
         Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
+            Mini("COINS BOUGHT",String.format(java.util.Locale.US,"%.4f",position.tokenAmount))
             Mini("ENTRY",priceText(position.entryPrice))
             Mini("CURRENT",priceText(position.currentPrice))
             Mini("CHANGE",String.format(java.util.Locale.US,"%+.1f%%",position.changePercent),accent)
             Mini("REMAINING",String.format(java.util.Locale.US,"%.4f SOL",position.amountSol*(if(position.tp1Hit)0.5 else 1.0)))
         }
         Spacer(Modifier.height(7.dp))
+        Text(String.format(java.util.Locale.US,"Entry: %.5f SOL (≈ $%.4f) · Token qty: %.4f",position.amountSol,position.amountSol*position.solUsdAtEntry,position.tokenAmount),color=Cyan,fontSize=10.sp,modifier=Modifier.padding(bottom=6.dp))
         Text("SL "+position.stopLossPercent+"% · TP1 +"+position.takeProfit1Percent+"%"+(if(position.tp1Hit)" ✓ partial taken" else "")+" · TP2 +"+position.takeProfit2Percent+"%",color=Muted,fontSize=9.sp)
     }
 }
