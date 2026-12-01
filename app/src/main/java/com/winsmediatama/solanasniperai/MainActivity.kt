@@ -3,6 +3,7 @@ package com.winsmediatama.solanasniperai
 import android.os.Bundle
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.delay
@@ -54,7 +55,8 @@ private fun SniperRoot() {
     val paperEngine= remember { LocalPaperEngine(context) }
     var screen by remember { mutableStateOf(Screen.Dashboard) }
     var botRunning by remember { mutableStateOf(false) }
-    var paperMode by remember { mutableStateOf(true) }
+    val localPrefs=context.getSharedPreferences("solsniper_local_settings",android.content.Context.MODE_PRIVATE)
+    var paperMode by remember { mutableStateOf(localPrefs.getBoolean("paper_enabled",true)) }
     var scanCount by remember { mutableIntStateOf(0) }
     var scanTokens by remember { mutableStateOf<List<Token>>(emptyList()) }
     var refreshLocal by remember { mutableIntStateOf(0) }
@@ -62,6 +64,11 @@ private fun SniperRoot() {
     val journal=remember(refreshLocal) { paperEngine.journalEvents() }
     val stats=remember(refreshLocal) { paperEngine.stats() }
     val lifecycleOwner=LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer=LifecycleEventObserver { _, event -> if(event==Lifecycle.Event.ON_RESUME) refreshLocal++ }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     LaunchedEffect(botRunning,paperMode,lifecycleOwner) {
         if(botRunning && paperMode) lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while(isActive) {
@@ -115,7 +122,7 @@ private fun SniperRoot() {
                         }
                     },onClose={position,price,reason -> paperEngine.closePosition(position.id,price,reason).onSuccess{refreshLocal++}})
                     Screen.Journal -> Journal(journal)
-                    Screen.Settings -> Settings(botRunning,paperMode,onRunning={botRunning=it},onPaper={paperMode=it})
+                    Screen.Settings -> Settings(botRunning,paperMode,onRunning={botRunning=it},onPaper={paperMode=it;localPrefs.edit().putBoolean("paper_enabled",it).apply()})
                 }
             }
         }
@@ -294,14 +301,16 @@ private fun Settings(running:Boolean,paper:Boolean,onRunning:(Boolean)->Unit,onP
         item { Section("Strategy & Risk","LOCAL CONFIG") }
         item { Text("Standalone Android mode: market data fetched directly from public APIs. No backend URL or server required.",color=Muted,fontSize=11.sp) }
         item { ToggleSetting("Paper trading","Simulation mode only; no real transactions",paper,onPaper) }
-        item { ToggleSetting("Bot UI state","Start / stop demo state",running,onRunning) }
+        item { ToggleSetting("Auto paper scanner","Scans every 30 seconds while app is foregrounded; entries are simulated only.",running,onRunning) }
         item { StaticSetting("Initial balance","0.01 SOL") }
         item { StaticSetting("Maximum positions","3") }
         item { StaticSetting("Entry score threshold","78 / 100") }
         item { StaticSetting("Stop loss","-20%") }
         item { StaticSetting("Take profit 1","+75%") }
         item { StaticSetting("Take profit 2","+100%") }
-        item { StaticSetting("Daily loss cap","25% · planned") }
+        item { StaticSetting("Daily loss protection","25% of 0.01 SOL starting balance") }
+        item { StaticSetting("Trailing stop","15% drawdown after TP1 partial exit") }
+        item { StaticSetting("Paper simulation costs","1% slippage each side · 0.5% fees each side") }
         item { StaticSetting("Live trading","LOCKED / NOT BUILT") }
         item { SafetyCard() }
     }
