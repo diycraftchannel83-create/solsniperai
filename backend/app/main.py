@@ -250,6 +250,39 @@ async def close_paper_position(position_id: int, request: PaperCloseRequest):
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return {"mode": "paper", "position": position, "live_execution": False}
 
+@app.post("/api/v1/paper/monitor")
+async def monitor_paper_positions():
+    """Refresh open paper prices and simulate full exits when SL/TP thresholds are hit."""
+    open_positions = paper_engine.list_positions("OPEN")
+    monitored, errors, triggered = [], [], []
+    async with httpx.AsyncClient(timeout=10) as client:
+        for position in open_positions:
+            try:
+                response = await client.get(f"{DEXSCREENER_TOKEN_PAIRS}/{position['token_address']}")
+                response.raise_for_status()
+                pairs = response.json()
+                if not isinstance(pairs, list) or not pairs:
+                    errors.append({"position_id": position["id"], "error": "No pair price available"})
+                    continue
+                pairs.sort(key=lambda p: float((p.get("liquidity") or {}).get("usd") or 0), reverse=True)
+                current_price = float(pairs[0].get("priceUsd") or 0)
+                if current_price <= 0:
+                    errors.append({"position_id": position["id"], "error": "Invalid current price"})
+                    continue
+                refreshed = paper_engine.update_price(position["id"], current_price)
+                monitored.append({"position_id": position["id"], "symbol": position["symbol"], "current_price": current_price})
+                trigger = None
+                if current_price <= float(position["stop_loss_price"]):
+                    trigger = "AUTO_STOP_LOSS"
+                elif current_price >= float(position["take_profit_price"]):
+                    trigger = "AUTO_TAKE_PROFIT"
+                if trigger:
+                    closed = paper_engine.close_position(position["id"], current_price, trigger + " triggered by paper monitor")
+                    triggered.append({"position_id": position["id"], "symbol": position["symbol"], "trigger": trigger, "exit_price": current_price, "pnl_sol": closed["pnl_sol"]})
+            except (httpx.HTTPError, ValueError, LookupError) as exc:
+                errors.append({"position_id": position["id"], "error": str(exc)})
+    return {"mode": "paper", "checked": len(open_positions), "updated": monitored, "triggered_exits": triggered, "errors": errors, "live_execution": False}
+
 @app.get("/api/v1/paper/stats")
 async def paper_stats():
     return {"mode": "paper", "stats": paper_engine.stats(), "live_execution": False}
