@@ -50,7 +50,7 @@ class LocalPaperEngine(context:Context) {
         val percent=((price-position.entryPrice)/position.entryPrice)*100
         var tp1Now=position.tp1Hit
         if(!position.tp1Hit&&percent>=position.takeProfit1Percent){
-            val partial=position.amountSol*0.5*((price-position.entryPrice)/position.entryPrice)
+            val partial=netPnl(position.amountSol*0.5,position.entryPrice,price)
             db.writableDatabase.update("positions",ContentValues().apply{put("tp1_hit",1);put("partial_pnl_sol",partial);put("trailing_high_price",price)},"id=?",arrayOf(id))
             journal(id,position.symbol,"TAKE_PROFIT_1","Simulated 50% partial exit at +"+String.format(java.util.Locale.US,"%.2f",percent)+"%; partial PnL "+partial+" SOL; trailing stop activated")
             tp1Now=true
@@ -65,7 +65,7 @@ class LocalPaperEngine(context:Context) {
         if(position.status!="OPEN")return Result.failure(IllegalStateException("Position already closed"))
         if(price<=0||!price.isFinite())return Result.failure(IllegalArgumentException("Invalid exit price"))
         val remaining=if(position.tp1Hit)0.5 else 1.0
-        val pnl=position.partialPnlSol+position.amountSol*remaining*((price-position.entryPrice)/position.entryPrice)
+        val pnl=position.partialPnlSol+netPnl(position.amountSol*remaining,position.entryPrice,price)
         val now=System.currentTimeMillis()
         val values=ContentValues().apply{put("status","CLOSED");put("current_price",price);put("closed_at",now);put("exit_price",price);put("realized_pnl_sol",pnl)}
         db.writableDatabase.update("positions",values,"id=?",arrayOf(id))
@@ -83,6 +83,12 @@ class LocalPaperEngine(context:Context) {
         val dailyPnl=cursor.use{if(it.moveToFirst())it.getDouble(0)else 0.0}
         return dailyPnl<=-0.0025
     }
+    private fun netPnl(amount:Double,entry:Double,exit:Double):Double {
+        // Paper assumptions: 1% entry slippage, 1% exit slippage, 0.5% fee on each side.
+        val adjustedRatio=(exit/entry)*0.99*0.99*0.995*0.995
+        return amount*(adjustedRatio-1.0)
+    }
+
     fun stats():Triple<Int,Double,Double>{
         val all=positions();val closed=all.filter{it.status=="CLOSED"};val wins=closed.count{it.realizedPnlSol>0}
         return Triple(all.count{it.status=="OPEN"},closed.sumOf{it.realizedPnlSol},if(closed.isEmpty())0.0 else wins.toDouble()/closed.size*100)
