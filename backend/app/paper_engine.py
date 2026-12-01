@@ -1,5 +1,5 @@
 """SQLite-backed paper trading ledger. No exchange or blockchain execution."""
-import sqlite3
+import sqlite3\nfrom contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -37,11 +37,11 @@ def _db():
     conn.commit()
     return conn
 
-def create_position(token_address: str, symbol: str, amount_sol: float, entry_price: float,
+@contextmanager\ndef db_session():\n    conn = _db()\n    try:\n        yield conn\n    finally:\n        conn.close()\n\ndef create_position(token_address: str, symbol: str, amount_sol: float, entry_price: float,
                    stop_loss_pct: float, take_profit_pct: float) -> dict[str, Any]:
     if amount_sol <= 0 or amount_sol > 0.01:
         raise ValueError("Paper position size must be >0 and <=0.01 SOL")
-    with _db() as conn:
+    with db_session() as conn:
         open_count = conn.execute("SELECT COUNT(*) FROM paper_positions WHERE status='OPEN'").fetchone()[0]
         if open_count >= 3:
             raise ValueError("Maximum 3 concurrent paper positions reached")
