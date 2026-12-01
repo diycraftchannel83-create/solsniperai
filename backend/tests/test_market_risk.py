@@ -5,7 +5,7 @@ class MarketRiskTests(unittest.TestCase):
     def test_low_liquidity_is_high_risk(self):
         result = assess_pair_risk({"liquidity": {"usd": 1200}})
         self.assertGreaterEqual(result["market_risk_score"], 35)
-        self.assertIn("HIGH", ("HIGH", "ELEVATED", "OBSERVATION"))
+        self.assertEqual(result["market_risk_level"], "ELEVATED")
         self.assertIn("Liquidity critically low (<$5k)", result["risk_flags"])
 
     def test_security_fields_are_unknown_not_safe(self):
