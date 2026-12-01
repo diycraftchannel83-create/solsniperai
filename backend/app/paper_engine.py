@@ -90,6 +90,20 @@ def list_positions(status: str | None = None) -> list[dict[str, Any]]:
             rows = conn.execute("SELECT * FROM paper_positions ORDER BY id DESC").fetchall()
         return [dict(r) for r in rows]
 
+def update_price(position_id: int, current_price: float) -> dict[str, Any]:
+    if current_price <= 0:
+        raise ValueError("Current price must be positive")
+    with db_session() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute("SELECT * FROM paper_positions WHERE id=?", (position_id,)).fetchone()
+        if not row:
+            raise LookupError("Paper position not found")
+        if row["status"] != "OPEN":
+            raise ValueError("Position is not open")
+        conn.execute("UPDATE paper_positions SET current_price=? WHERE id=?", (current_price, position_id))
+        updated = conn.execute("SELECT * FROM paper_positions WHERE id=?", (position_id,)).fetchone()
+        return dict(updated)
+
 def close_position(position_id: int, exit_price: float, note: str = "Manual paper close") -> dict[str, Any]:
     if exit_price <= 0:
         raise ValueError("Exit price must be positive")
