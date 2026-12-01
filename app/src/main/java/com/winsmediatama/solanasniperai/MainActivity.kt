@@ -100,10 +100,11 @@ private fun SniperRoot() {
         ) { padding ->
             Box(Modifier.padding(padding).fillMaxSize()) {
                 when(screen) {
-                    Screen.Dashboard -> Dashboard(botRunning,paperMode,scanCount,scanTokens,localPositions,stats.first,stats.second,onToggle={botRunning=it},onScan={scanCount++},onNavigate={screen=it})
-                    Screen.Scanner -> Scanner(paperEnabled=paperMode,onScan={scanCount++},scanCount=scanCount,onResults={scanTokens=it},onPaperEntry={token,amount ->
+                    Screen.Dashboard -> Dashboard(botRunning,paperMode,scanCount,scanTokens,localPositions,stats.first,stats.second,onToggle={botRunning=it},onScan={scanCount++;MarketApi.scanSolana { scanResult -> scanResult.onSuccess { scanTokens=it } }},onNavigate={screen=it})
+                    Screen.Scanner -> Scanner(paperEnabled=paperMode,onScan={scanCount++;MarketApi.scanSolana { scanResult -> scanResult.onSuccess { scanTokens=it } }},scanCount=scanCount,onResults={scanTokens=it},onPaperEntry={token,amount ->
                         val result=paperEngine.openPosition(token.tokenAddress,token.symbol,token.name,amount,token.priceUsd)
-                        result.onSuccess { refreshLocal++ }.onFailure { }
+                        result.onSuccess { refreshLocal++ }
+                        result
                     })
                     Screen.Signals -> Signals(scanTokens)
                     Screen.Positions -> Positions(localPositions,onRefresh={
