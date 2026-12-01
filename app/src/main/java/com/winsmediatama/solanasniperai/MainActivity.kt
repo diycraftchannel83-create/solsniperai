@@ -35,7 +35,7 @@ private val TextMain = Color(0xFFEAF0FF)
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { SniperRoot() }
+        PaperMonitorScheduler.schedule(this)\n        setContent { SniperRoot() }
     }
 }
 
