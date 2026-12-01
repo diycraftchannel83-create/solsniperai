@@ -140,7 +140,7 @@ private fun Header(running:Boolean,paper:Boolean,onSettings:()->Unit) {
             ChipText(if(running)"RUNNING" else "STOPPED",if(running)Green else Muted)
             Text(if(paper)"PAPER MODE" else "LIVE LOCKED",color=Violet,fontSize=9.sp,modifier=Modifier.padding(top=3.dp))
         }
-        IconButton(onClick=onSettings) { Icon(Icons.Default.Settings,color=Muted,contentDescription="Settings") }
+        IconButton(onClick=onSettings) { Icon(imageVector=Icons.Filled.Settings,contentDescription="Settings",tint=Muted) }
     }
 }
 
@@ -373,15 +373,6 @@ private fun PaperPositionCard(position:PaperPosition) {
     }
 }
 private fun priceText(value:Double):String = if(value>=0.0001) String.format(java.util.Locale.US,"%.6f",value) else String.format(java.util.Locale.US,"%.8f",value)
-@Composable
-private fun PositionCard(position:Position) {
-    Column(Modifier.fillMaxWidth().background(Panel,RoundedCornerShape(15.dp)).padding(14.dp)) {
-        Row(verticalAlignment=Alignment.CenterVertically) { Text(position.symbol,color=TextMain,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f));Text(position.pnl,color=Green,fontWeight=FontWeight.Bold) }
-        Spacer(Modifier.height(7.dp))
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) { Mini("ENTRY",position.entry);Mini("CURRENT",position.current);Mini("SIZE",position.amount) }
-    }
-}
-
 @Composable
 private fun Mini(label:String,value:String,color:Color=TextMain) {
     Column { Text(label,color=Muted,fontSize=8.sp);Text(value,color=color,fontSize=10.sp,fontWeight=FontWeight.SemiBold) }
