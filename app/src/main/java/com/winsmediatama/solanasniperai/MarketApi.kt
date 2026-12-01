@@ -78,6 +78,37 @@ object MarketApi {
         }.start()
     }
 
+    fun refreshPrices(tokenAddresses:List<String>,callback:(Result<Map<String,Double>>)->Unit) {
+        val addresses=tokenAddresses.filter{it.isNotBlank()}.distinct().take(30)
+        if(addresses.isEmpty()){mainHandler.post{callback(Result.success(emptyMap()))};return}
+        Thread {
+            var connection:HttpURLConnection?=null
+            try {
+                val joined=addresses.joinToString(",")
+                val url=URL("https://api.dexscreener.com/latest/dex/tokens/"+joined)
+                connection=(url.openConnection() as HttpURLConnection).apply { connectTimeout=10000;readTimeout=15000;requestMethod="GET";setRequestProperty("Accept","application/json") }
+                val code=connection.responseCode
+                if(code !in 200..299)throw IllegalStateException("Price API HTTP "+code)
+                val payload=JSONObject(connection.inputStream.bufferedReader().use{it.readText()})
+                val pairs=payload.optJSONArray("pairs")
+                val best=mutableMapOf<String,Pair<Double,Double>>()
+                if(pairs!=null)for(i in 0 until pairs.length()){
+                    val pair=pairs.optJSONObject(i)?:continue
+                    if(!pair.optString("chainId").equals("solana",true))continue
+                    val base=pair.optJSONObject("baseToken")?:continue
+                    val address=base.optString("address")
+                    val price=pair.optString("priceUsd").toDoubleOrNull()?:continue
+                    val liquidity=pair.optJSONObject("liquidity")?.optDouble("usd",0.0)?:0.0
+                    val old=best[address]
+                    if(old==null||liquidity>old.second)best[address]=price to liquidity
+                }
+                val result=best.mapValues{it.value.first}
+                mainHandler.post{callback(Result.success(result))}
+            }catch(e:Exception){mainHandler.post{callback(Result.failure(e)))}
+            }finally{connection?.disconnect()}
+        }.start()
+    }
+
     private fun scorePair(liquidity: Double, volume24h: Double, change1h: Double, change5m: Double, buys: Int, sells: Int): Int {
         var score = 0
         score += when {
