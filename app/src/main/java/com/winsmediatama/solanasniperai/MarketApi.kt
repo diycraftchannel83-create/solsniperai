@@ -104,7 +104,7 @@ object MarketApi {
                 }
                 val result=best.mapValues{it.value.first}
                 mainHandler.post{callback(Result.success(result))}
-            }catch(e:Exception){mainHandler.post{callback(Result.failure(e)))}
+            }catch(e:Exception){mainHandler.post{callback(Result.failure(e))}
             }finally{connection?.disconnect()}
         }.start()
     }
