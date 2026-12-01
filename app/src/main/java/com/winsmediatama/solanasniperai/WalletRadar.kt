@@ -59,7 +59,8 @@ internal fun WalletRadar(context:Context) {
  var maxWallet by remember{mutableStateOf(prefs.getString("max_wallet_position","0.25")?: "0.25")}
  var dailyStop by remember{mutableStateOf(prefs.getString("daily_loss_limit","0.5")?: "0.5")}
  var birdeyeKey by remember{mutableStateOf(prefs.getString("birdeye_key","")?: "")}
- var analyticsSummary by remember{mutableStateOf<String?>(null)}\n var analyticsVerified by remember{mutableStateOf(false)}
+ var analyticsSummary by remember{mutableStateOf<String?>(null)}
+ var analyticsVerified by remember{mutableStateOf(false)}
  var analyticsBusy by remember{mutableStateOf(false)}
  val scope= rememberCoroutineScope()
  val ranked=wallets.sortedByDescending{walletScore(it)}
@@ -80,7 +81,8 @@ internal fun WalletRadar(context:Context) {
      result.onSuccess{a->
       wr=String.format(Locale.US,"%.2f",a.winRate);pnl=String.format(Locale.US,"%.2f",a.netPnlPercent)
       trades=a.tradeCount.toString()
-      analyticsVerified=true\n      analyticsSummary="REAL API · Win rate %.2f%% · Trades %d · Realized PnL $%.2f · Unrealized $%.2f · Tokens %d".format(Locale.US,a.winRate,a.tradeCount,a.realizedPnlUsd,a.unrealizedPnlUsd,a.tokenRows.length())
+      analyticsVerified=true
+      analyticsSummary="REAL API · Win rate %.2f%% · Trades %d · Realized PnL $%.2f · Unrealized $%.2f · Tokens %d".format(Locale.US,a.winRate,a.tradeCount,a.realizedPnlUsd,a.unrealizedPnlUsd,a.tokenRows.length())
       message="Birdeye analytics loaded. Other quality metrics still need verified calculation."
      }.onFailure{analyticsSummary="API error: "+(it.message?: "unknown error")}
      analyticsBusy=false
