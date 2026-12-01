@@ -17,20 +17,25 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 object MarketApi {
     private val mainHandler = Handler(Looper.getMainLooper())
 
+    private const val TRENDING_WINDOW_MS = 6L * 60L * 60L * 1000L
+
     fun scanSolana(callback: (Result<List<Token>>) -> Unit) {
         Thread {
             try {
                 val solUsd=fetchSolUsdPrice()
                 val discovery=fetchLatestSolanaPairs()
                 val pairs=discovery.first
-                val profileAddresses=discovery.second
+                val cutoff=System.currentTimeMillis()-TRENDING_WINDOW_MS
                 val candidates=mutableListOf<Token>()
                 for(index in 0 until pairs.length()) {
                     val pair=pairs.optJSONObject(index)?:continue
                     if(!pair.optString("chainId").equals("solana",ignoreCase=true))continue
+                    val createdAt=pair.optLong("pairCreatedAt",0L)
+                    // Strictly keep only pairs created in the last six hours.
+                    if(createdAt<=0L || createdAt<cutoff)continue
                     val base=pair.optJSONObject("baseToken")?:continue
                     val tokenAddress=base.optString("address","")
-                    if(profileAddresses!=null && !profileAddresses.contains(tokenAddress))continue
+                    if(tokenAddress.isBlank())continue
                     val liquidity=pair.optJSONObject("liquidity")?.optDouble("usd",0.0)?:0.0
                     val volume=pair.optJSONObject("volume")?.optDouble("h24",0.0)?:0.0
                     val change=pair.optJSONObject("priceChange")?.optDouble("h1",0.0)?:0.0
@@ -39,8 +44,7 @@ object MarketApi {
                     val buys=txns?.optInt("buys",0)?:0
                     val sells=txns?.optInt("sells",0)?:0
                     val score=scorePair(liquidity,volume,change,change5m,buys,sells)
-                    val createdAt=pair.optLong("pairCreatedAt",0L)
-                    val pairAgeMinutes=if(createdAt>0)(((System.currentTimeMillis()-createdAt)/60000).coerceAtLeast(0)).toInt() else -1
+                    val pairAgeMinutes=((System.currentTimeMillis()-createdAt)/60000).coerceAtLeast(0).toInt()
                     val risk=riskLabel(liquidity,change,change5m,buys,sells,pairAgeMinutes)
                     val status=when {
                         liquidity<5000 -> "REJECT · LOW LIQUIDITY"
@@ -56,14 +60,14 @@ object MarketApi {
                         move=signedPercent(change),
                         liquidity=formatUsd(liquidity),
                         volume=formatUsd(volume),
-                        signal="$status · RISK $risk · PAIR "+(if(pairAgeMinutes>=0)pairAgeMinutes.toString()+"m" else "AGE UNKNOWN"),
+                        signal="$status · RISK $risk · NEW "+pairAgeMinutes.toString()+"m",
                         tokenAddress=tokenAddress,
                         priceUsd=pair.optString("priceUsd","0").toDoubleOrNull()?:0.0,
                         pairAddress=pair.optString("pairAddress",""),
                         solUsdPrice=solUsd
                     ))
                 }
-                val sorted=candidates.sortedByDescending{it.score}.distinctBy{it.tokenAddress.ifBlank{it.symbol+it.name}}.take(30)
+                val sorted=candidates.sortedByDescending{it.score}.distinctBy{it.tokenAddress}.take(30)
                 mainHandler.post{callback(Result.success(sorted))}
             }catch(error:Exception){mainHandler.post{callback(Result.failure(error))}}
         }.start()
@@ -78,27 +82,46 @@ object MarketApi {
         } catch(_:Exception){0.0}
     }
 
+    /**
+     * Discover Dexscreener's latest Solana profiles and boost lists, then fetch their pairs.
+     * Scanner subsequently applies a strict six-hour pair-created filter.
+     */
     private fun fetchLatestSolanaPairs():Pair<org.json.JSONArray,Set<String>?> {
-        try {
-            val profiles=org.json.JSONArray(fetchText("https://api.dexscreener.com/token-profiles/latest/v1"))
-            val addresses=mutableListOf<String>()
-            for(i in 0 until profiles.length()) {
-                val profile=profiles.optJSONObject(i)?:continue
-                if(profile.optString("chainId").equals("solana",true)) {
-                    val address=profile.optString("tokenAddress","")
-                    if(address.isNotBlank()&&!addresses.contains(address))addresses.add(address)
+        val addresses=linkedSetOf<String>()
+        val discoveryUrls=listOf(
+            "https://api.dexscreener.com/token-profiles/latest/v1",
+            "https://api.dexscreener.com/token-boosts/latest/v1",
+            "https://api.dexscreener.com/token-boosts/top/v1"
+        )
+        for(endpoint in discoveryUrls) {
+            try {
+                val payload=org.json.JSONArray(fetchText(endpoint))
+                for(i in 0 until payload.length()) {
+                    val item=payload.optJSONObject(i)?:continue
+                    if(!item.optString("chainId").equals("solana",true))continue
+                    val address=item.optString("tokenAddress","")
+                    if(address.isNotBlank())addresses.add(address)
                 }
+            }catch(_:Exception) {
+                // A discovery endpoint may be unavailable; try the remaining Dexscreener feeds.
             }
-            val limited=addresses.take(30)
-            if(limited.isNotEmpty()) {
-                val pairs=org.json.JSONArray(fetchText("https://api.dexscreener.com/tokens/v1/solana/"+limited.joinToString(",")))
-                return pairs to limited.toSet()
-            }
-        }catch(_:Exception) {
-            // If latest-profile discovery is unavailable, fall back to pair search.
         }
-        val fallback=JSONObject(fetchText("https://api.dexscreener.com/latest/dex/search/?q="+URLEncoder.encode("SOL","UTF-8")))
-        return (fallback.optJSONArray("pairs")?:org.json.JSONArray()) to null
+        val limited=addresses.take(100)
+        if(limited.isEmpty())return org.json.JSONArray() to emptySet()
+        val pairResults=org.json.JSONArray()
+        // Dexscreener token endpoint accepts token-address batches. Use batches to avoid URL limits.
+        for(batch in limited.chunked(30)) {
+            try {
+                val pairs=org.json.JSONArray(fetchText("https://api.dexscreener.com/tokens/v1/solana/"+batch.joinToString(",")))
+                for(i in 0 until pairs.length()) {
+                    val pair=pairs.optJSONObject(i)?:continue
+                    if(pair.optString("chainId").equals("solana",true))pairResults.put(pair)
+                }
+            }catch(_:Exception) {
+                // Continue with other batches when one batch fails.
+            }
+        }
+        return pairResults to limited.toSet()
     }
 
     private fun fetchText(url:String):String {
