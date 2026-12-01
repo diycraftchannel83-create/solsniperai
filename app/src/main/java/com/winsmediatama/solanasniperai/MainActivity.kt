@@ -317,6 +317,27 @@ private fun TokenCard(token:Token) {
 }
 
 @Composable
+private fun PaperPositionCard(position:PaperPosition) {
+    val pnl=position.unrealizedPnlSol+position.realizedPnlSol
+    val accent=if(pnl>=0)Green else Red
+    Column(Modifier.fillMaxWidth().background(Panel,RoundedCornerShape(15.dp)).border(1.dp,PanelBorder,RoundedCornerShape(15.dp)).padding(14.dp)) {
+        Row(verticalAlignment=Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) { Text(position.symbol,color=TextMain,fontSize=14.sp,fontWeight=FontWeight.Bold);Text(position.status+" · "+position.name,color=Muted,fontSize=9.sp) }
+            Text(String.format(java.util.Locale.US,"%+.5f SOL",pnl),color=accent,fontWeight=FontWeight.Bold,fontSize=12.sp)
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
+            Mini("ENTRY",priceText(position.entryPrice))
+            Mini("CURRENT",priceText(position.currentPrice))
+            Mini("CHANGE",String.format(java.util.Locale.US,"%+.1f%%",position.changePercent),accent)
+            Mini("SIZE",String.format(java.util.Locale.US,"%.4f SOL",position.amountSol))
+        }
+        Spacer(Modifier.height(7.dp))
+        Text("SL "+position.stopLossPercent+"% · TP1 +"+position.takeProfit1Percent+"% · TP2 +"+position.takeProfit2Percent+"%",color=Muted,fontSize=9.sp)
+    }
+}
+private fun priceText(value:Double):String = if(value>=0.0001) String.format(java.util.Locale.US,"%.6f",value) else String.format(java.util.Locale.US,"%.8f",value)
+@Composable
 private fun PositionCard(position:Position) {
     Column(Modifier.fillMaxWidth().background(Panel,RoundedCornerShape(15.dp)).padding(14.dp)) {
         Row(verticalAlignment=Alignment.CenterVertically) { Text(position.symbol,color=TextMain,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f));Text(position.pnl,color=Green,fontWeight=FontWeight.Bold) }
