@@ -3,6 +3,7 @@ from typing import Any
 import httpx
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
+from . import paper_engine
 
 app = FastAPI(title="Solana Sniper AI API", version="0.3.0")
 
@@ -16,6 +17,13 @@ class PaperTradeRequest(BaseModel):
     entry_price: float = Field(gt=0)
     stop_loss_pct: float = Field(default=20, ge=1, le=50)
     take_profit_pct: float = Field(default=75, ge=1, le=500)
+
+class PaperPositionRequest(PaperTradeRequest):
+    symbol: str = Field(default="TOKEN", max_length=20)
+
+class PaperCloseRequest(BaseModel):
+    exit_price: float = Field(gt=0)
+    note: str = Field(default="Manual paper close", max_length=200)
 
 def assess_pair_risk(pair: dict[str, Any]) -> dict[str, Any]:
     """Limited market-structure heuristics; unknown security checks are not treated as safe."""
@@ -210,6 +218,39 @@ async def token_risk(token_address: str):
         "risk_assessment": assess_pair_risk(best),
         "disclaimer": "Limited market-data heuristics only; not a token security audit or safety guarantee."
     }
+
+@app.get("/api/v1/paper/positions")
+async def paper_positions(status: str | None = None):
+    if status and status.upper() not in {"OPEN", "CLOSED"}:
+        raise HTTPException(status_code=400, detail="Status must be OPEN or CLOSED")
+    return {"mode": "paper", "positions": paper_engine.list_positions(status)}
+
+@app.post("/api/v1/paper/positions")
+async def open_paper_position(request: PaperPositionRequest):
+    try:
+        position = paper_engine.create_position(
+            request.token_address, request.symbol, request.amount_sol, request.entry_price,
+            request.stop_loss_pct, request.take_profit_pct
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"mode": "paper", "position": position, "live_execution": False}
+
+@app.post("/api/v1/paper/positions/{position_id}/close")
+async def close_paper_position(position_id: int, request: PaperCloseRequest):
+    try:
+        position = paper_engine.close_position(position_id, request.exit_price, request.note)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"mode": "paper", "position": position, "live_execution": False}
+
+@app.get("/api/v1/paper/journal")
+async def paper_journal(limit: int = 100):
+    if limit < 1 or limit > 500:
+        raise HTTPException(status_code=400, detail="Limit must be between 1 and 500")
+    return {"mode": "paper", "events": paper_engine.journal(limit)}
 
 @app.post("/api/v1/paper/trade")
 async def create_paper_trade(request: PaperTradeRequest):
