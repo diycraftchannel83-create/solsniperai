@@ -90,6 +90,20 @@ private fun SniperRoot() {
             }
         }
     }
+    LaunchedEffect(lifecycleOwner,paperMode) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while(isActive) {
+                val open=paperEngine.positions("OPEN")
+                if(open.isNotEmpty()) {
+                    MarketApi.refreshPricesAwait(open.map{it.tokenAddress}).onSuccess { prices ->
+                        open.forEach { position -> prices[position.tokenAddress]?.let { paperEngine.updatePrice(position.id,it) } }
+                        refreshLocal++
+                    }
+                }
+                delay(3_000)
+            }
+        }
+    }
     MaterialTheme(colorScheme = darkColorScheme(background=Night,surface=Panel,primary=Violet,secondary=Cyan)) {
         Scaffold(
             containerColor=Night,
@@ -107,7 +121,7 @@ private fun SniperRoot() {
         ) { padding ->
             Box(Modifier.padding(padding).fillMaxSize()) {
                 when(screen) {
-                    Screen.Dashboard -> Dashboard(botRunning,paperMode,scanCount,scanTokens,localPositions,stats.first,stats.second,onToggle={botRunning=it},onScan={scanCount++;MarketApi.scanSolana { scanResult -> scanResult.onSuccess { scanTokens=it } }},onNavigate={screen=it})
+                    Screen.Dashboard -> Dashboard(botRunning,paperMode,scanCount,scanTokens,localPositions,stats.first,stats.second,paperEngine.equitySol(),paperEngine.availableBalanceSol(),onToggle={botRunning=it},onScan={scanCount++;MarketApi.scanSolana { scanResult -> scanResult.onSuccess { scanTokens=it } }},onNavigate={screen=it})
                     Screen.Scanner -> Scanner(paperEnabled=paperMode,onScan={scanCount++},scanCount=scanCount,onResults={scanTokens=it},onPaperEntry={token,amount ->
                         val result=paperEngine.openPosition(token.tokenAddress,token.symbol,token.name,amount,token.priceUsd)
                         result.onSuccess { refreshLocal++ }
@@ -145,18 +159,18 @@ private fun Header(running:Boolean,paper:Boolean,onSettings:()->Unit) {
 }
 
 @Composable
-private fun Dashboard(running:Boolean,paper:Boolean,scanCount:Int,candidates:List<Token>,positions:List<PaperPosition>,openCount:Int,realizedPnl:Double,onToggle:(Boolean)->Unit,onScan:()->Unit,onNavigate:(Screen)->Unit) {
+private fun Dashboard(running:Boolean,paper:Boolean,scanCount:Int,candidates:List<Token>,positions:List<PaperPosition>,openCount:Int,realizedPnl:Double,balanceSol:Double,availableSol:Double,onToggle:(Boolean)->Unit,onScan:()->Unit,onNavigate:(Screen)->Unit) {
     val open=positions.filter{it.status=="OPEN"}
     val totalUnrealized=open.sumOf{it.unrealizedPnlSol}
     LazyColumn(contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
         item { Hero() }
         item { Row(horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-            Metric("VIRTUAL START","0.01000","SOL · capital cap",Modifier.weight(1f),Cyan)
+            Metric("MAIN BALANCE",String.format(java.util.Locale.US,"%.5f",balanceSol),"SOL · cash + open positions",Modifier.weight(1f),Cyan)
             Metric("TOTAL SIM PNL",String.format(java.util.Locale.US,"%+.5f",realizedPnl+totalUnrealized),"SOL · realized + unrealized",Modifier.weight(1f),if(realizedPnl+totalUnrealized>=0)Green else Red)
         } }
         item { Row(horizontalArrangement=Arrangement.spacedBy(10.dp)) {
             Metric("OPEN POSITIONS",openCount.toString(),"max 3",Modifier.weight(1f),Violet)
-            Metric("SCAN COUNT",scanCount.toString(),"manual scans",Modifier.weight(1f),Cyan)
+            Metric("AVAILABLE",String.format(java.util.Locale.US,"%.5f SOL",availableSol),"virtual cash",Modifier.weight(1f),Green)
         } }
         item { BotControls(running,onToggle,onScan,scanCount) }
         item { Section("Top market candidates","LIVE DATA") }
@@ -267,7 +281,7 @@ private fun Positions(positions:List<PaperPosition>,onRefresh:()->Unit,onClose:(
     var confirmClose by remember { mutableStateOf<PaperPosition?>(null) }
     LazyColumn(contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
         item { Section("Paper Positions","LOCAL DATABASE") }
-        item { Text("Positions persist on-device. WorkManager checks prices periodically (Android may defer background work); manual refresh is available. SL, TP2 and trailing-stop exits are simulated.",color=Muted,fontSize=11.sp) }
+        item { Text("Open positions refresh live while the app is foregrounded (about every 3 seconds). Background checks are best-effort; SL, TP2 and trailing-stop exits are simulated.",color=Muted,fontSize=11.sp) }
         item { OutlinedButton(onClick=onRefresh){Icon(Icons.Default.Refresh,contentDescription=null);Spacer(Modifier.width(5.dp));Text("Refresh local positions")} }
         val open=positions.filter{it.status=="OPEN"}
         if(open.isEmpty())item{Text("No open paper positions.",color=Muted,fontSize=11.sp)}
@@ -301,7 +315,7 @@ private fun Settings(running:Boolean,paper:Boolean,onRunning:(Boolean)->Unit,onP
         item { Section("Strategy & Risk","LOCAL CONFIG") }
         item { Text("Standalone Android mode: market data fetched directly from public APIs. No backend URL or server required.",color=Muted,fontSize=11.sp) }
         item { ToggleSetting("Paper trading mode","Simulation only; no wallet, signing or live orders. Disable to block entries.",paper,onPaper) }
-        item { ToggleSetting("Auto paper scanner","Scans every 30 seconds while app is foregrounded; entries are simulated only.",running,onRunning) }
+        item { ToggleSetting("Auto paper scanner","Scans every 30 seconds; open position prices refresh about every 3 seconds while foregrounded. Paper simulation only.",running,onRunning) }
         item { StaticSetting("Initial balance","0.01 SOL") }
         item { StaticSetting("Maximum positions","3") }
         item { StaticSetting("Entry score threshold","78 / 100") }
