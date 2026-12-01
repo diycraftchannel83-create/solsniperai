@@ -65,7 +65,7 @@ object MarketApi {
                             move = signedPercent(change),
                             liquidity = formatUsd(liquidity),
                             volume = formatUsd(volume),
-                            signal = "$status · RISK $risk · PAIR ${if(pairAgeMinutes>=0) pairAgeMinutes.toString()+\"m\" else \"AGE UNKNOWN\"}",
+                            signal = "$status · RISK $risk · PAIR ${if(pairAgeMinutes>=0) pairAgeMinutes.toString()+"m" else "AGE UNKNOWN"}",
                             tokenAddress = base.optString("address", ""),
                             priceUsd = pair.optString("priceUsd", "0").toDoubleOrNull() ?: 0.0,
                             pairAddress = pair.optString("pairAddress", "")
