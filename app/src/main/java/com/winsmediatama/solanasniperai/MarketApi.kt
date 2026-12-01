@@ -20,6 +20,7 @@ object MarketApi {
     fun scanSolana(callback: (Result<List<Token>>) -> Unit) {
         Thread {
             try {
+                val solUsd=fetchSolUsdPrice()
                 val discovery=fetchLatestSolanaPairs()
                 val pairs=discovery.first
                 val profileAddresses=discovery.second
@@ -58,13 +59,23 @@ object MarketApi {
                         signal="$status · RISK $risk · PAIR "+(if(pairAgeMinutes>=0)pairAgeMinutes.toString()+"m" else "AGE UNKNOWN"),
                         tokenAddress=tokenAddress,
                         priceUsd=pair.optString("priceUsd","0").toDoubleOrNull()?:0.0,
-                        pairAddress=pair.optString("pairAddress","")
+                        pairAddress=pair.optString("pairAddress",""),
+                        solUsdPrice=solUsd
                     ))
                 }
                 val sorted=candidates.sortedByDescending{it.score}.distinctBy{it.tokenAddress.ifBlank{it.symbol+it.name}}.take(30)
                 mainHandler.post{callback(Result.success(sorted))}
             }catch(error:Exception){mainHandler.post{callback(Result.failure(error))}}
         }.start()
+    }
+
+    private fun fetchSolUsdPrice():Double {
+        return try {
+            val pairs=org.json.JSONArray(fetchText("https://api.dexscreener.com/tokens/v1/solana/So11111111111111111111111111111111111111112"))
+            var bestPrice=0.0;var bestLiquidity=0.0
+            for(i in 0 until pairs.length()) { val pair=pairs.optJSONObject(i)?:continue; val price=pair.optString("priceUsd").toDoubleOrNull()?:0.0; val liquidity=pair.optJSONObject("liquidity")?.optDouble("usd",0.0)?:0.0; if(price>0&&liquidity>bestLiquidity){bestPrice=price;bestLiquidity=liquidity} }
+            bestPrice
+        } catch(_:Exception){0.0}
     }
 
     private fun fetchLatestSolanaPairs():Pair<org.json.JSONArray,Set<String>?> {
