@@ -6,7 +6,9 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
-import java.text.DecimalFormat\nimport kotlin.coroutines.resume\nimport kotlinx.coroutines.suspendCancellableCoroutine
+import java.text.DecimalFormat
+import kotlin.coroutines.resume
+import kotlinx.coroutines.suspendCancellableCoroutine
 
 /**
  * Standalone market data and transparent momentum scoring.
@@ -61,7 +63,10 @@ object MarketApi {
                             move = signedPercent(change),
                             liquidity = formatUsd(liquidity),
                             volume = formatUsd(volume),
-                            signal = "$status · RISK $risk",\n                            tokenAddress = base.optString("address", ""),\n                            priceUsd = pair.optString("priceUsd", "0").toDoubleOrNull() ?: 0.0,\n                            pairAddress = pair.optString("pairAddress", "")
+                            signal = "$status · RISK $risk",
+                            tokenAddress = base.optString("address", ""),
+                            priceUsd = pair.optString("priceUsd", "0").toDoubleOrNull() ?: 0.0,
+                            pairAddress = pair.optString("pairAddress", "")
                         ))
                     }
                 }
