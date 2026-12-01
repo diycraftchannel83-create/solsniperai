@@ -115,7 +115,7 @@ object MarketApi {
             var connection:HttpURLConnection?=null
             try {
                 val joined=addresses.joinToString(",")
-                val url=URL("https://api.dexscreener.com/latest/dex/tokens/"+joined)
+                val url=URL("https://api.dexscreener.com/tokens/v1/solana/"+joined)
                 connection=(url.openConnection() as HttpURLConnection).apply { connectTimeout=10000;readTimeout=15000;requestMethod="GET";setRequestProperty("Accept","application/json") }
                 val code=connection.responseCode
                 if(code !in 200..299)throw IllegalStateException("Price API HTTP "+code)
