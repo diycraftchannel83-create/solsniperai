@@ -18,6 +18,7 @@ def _db():
             symbol TEXT,
             amount_sol REAL NOT NULL,
             entry_price REAL NOT NULL,
+            current_price REAL,
             stop_loss_price REAL NOT NULL,
             take_profit_price REAL NOT NULL,
             status TEXT NOT NULL DEFAULT 'OPEN',
@@ -36,7 +37,7 @@ def _db():
             created_at TEXT NOT NULL
         )
     """)
-    conn.commit()
+    existing = {row[1] for row in conn.execute("PRAGMA table_info(paper_positions)").fetchall()}\n    if "current_price" not in existing:\n        conn.execute("ALTER TABLE paper_positions ADD COLUMN current_price REAL")\n    conn.commit()
     return conn
 
 @contextmanager
@@ -70,8 +71,8 @@ def create_position(token_address: str, symbol: str, amount_sol: float, entry_pr
         target = entry_price * (1 + take_profit_pct / 100)
         now = datetime.now(timezone.utc).isoformat()
         cur = conn.execute(
-            "INSERT INTO paper_positions(token_address,symbol,amount_sol,entry_price,stop_loss_price,take_profit_price,created_at) VALUES(?,?,?,?,?,?,?)",
-            (token_address, symbol, amount_sol, entry_price, stop, target, now)
+            "INSERT INTO paper_positions(token_address,symbol,amount_sol,entry_price,current_price,stop_loss_price,take_profit_price,created_at) VALUES(?,?,?,?,?,?,?,?)",
+            (token_address, symbol, amount_sol, entry_price, entry_price, stop, target, now)
         )
         pid = cur.lastrowid
         conn.execute("INSERT INTO paper_journal(position_id,event,note,created_at) VALUES(?,?,?,?)",
