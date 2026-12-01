@@ -35,7 +35,8 @@ private val TextMain = Color(0xFFEAF0FF)
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        PaperMonitorScheduler.schedule(this)\n        setContent { SniperRoot() }
+        PaperMonitorScheduler.schedule(this)
+        setContent { SniperRoot() }
     }
 }
 
@@ -206,7 +207,7 @@ private fun Scanner(onScan:()->Unit,scanCount:Int,onResults:(List<Token>)->Unit,
             Column(Modifier.fillMaxWidth().background(Panel,RoundedCornerShape(15.dp)).border(1.dp,PanelBorder,RoundedCornerShape(15.dp)).padding(12.dp)) {
                 TokenCard(token)
                 val amount=entryAmount.toDoubleOrNull()?:0.0
-                Button(onClick={onPaperEntry(token,amount)},enabled=token.tokenAddress.isNotBlank()&&token.priceUsd>0&&token.score>=78&&amount in 0.000001..0.01) {
+                Button(onClick={onPaperEntry(token,amount)},enabled=token.tokenAddress.isNotBlank()&&token.priceUsd>0&&token.score>=78&&token.signal.contains("RISK OBSERVATION")&&!token.signal.contains("REJECT")&&amount in 0.000001..0.01) {
                     Icon(Icons.Default.Add,contentDescription=null);Spacer(Modifier.width(4.dp));Text("Open Paper Position")
                 }
                 if(token.score<78)Text("Entry disabled: score below threshold 78",color=Muted,fontSize=9.sp)
@@ -318,7 +319,7 @@ private fun TokenCard(token:Token) {
 
 @Composable
 private fun PaperPositionCard(position:PaperPosition) {
-    val pnl=position.unrealizedPnlSol+position.realizedPnlSol
+    val pnl=if(position.status=="OPEN")position.unrealizedPnlSol+position.partialPnlSol else position.realizedPnlSol
     val accent=if(pnl>=0)Green else Red
     Column(Modifier.fillMaxWidth().background(Panel,RoundedCornerShape(15.dp)).border(1.dp,PanelBorder,RoundedCornerShape(15.dp)).padding(14.dp)) {
         Row(verticalAlignment=Alignment.CenterVertically) {
