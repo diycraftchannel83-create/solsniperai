@@ -44,6 +44,10 @@ def db_session():
     conn = _db()
     try:
         yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
     finally:
         conn.close()
 
