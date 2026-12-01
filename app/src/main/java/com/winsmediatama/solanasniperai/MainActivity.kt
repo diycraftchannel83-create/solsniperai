@@ -337,6 +337,6 @@ private fun JournalRow(title:String,subtitle:String) {
 private fun SafetyCard() {
     Column(Modifier.fillMaxWidth().background(Color(0xFF2A1B26),RoundedCornerShape(14.dp)).border(1.dp,Red.copy(alpha=.25f),RoundedCornerShape(14.dp)).padding(14.dp)) {
         Row(verticalAlignment=Alignment.CenterVertically) { Icon(Icons.Default.Security,contentDescription=null,tint=Red);Spacer(Modifier.width(7.dp));Text("SAFETY LOCK",color=Red,fontWeight=FontWeight.Bold,fontSize=11.sp) }
-        Text("Demo UI only: no live market feed, wallet, private key, signing, or real blockchain trades are implemented.",color=Muted,fontSize=10.sp,modifier=Modifier.padding(top=6.dp))
+        Text("Live market scanning may use the configured backend. Trading remains paper-only: no wallet, private key, signing, or real blockchain orders.",color=Muted,fontSize=10.sp,modifier=Modifier.padding(top=6.dp))
     }
 }
