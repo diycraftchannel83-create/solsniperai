@@ -48,7 +48,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Screen { Dashboard, Scanner, Signals, Positions, Journal, Settings }
+private enum class Screen { Dashboard, Scanner, Signals, Positions, Journal, WalletRadar, Settings }
 data class Token(val symbol:String,val name:String,val score:Int,val price:String,val move:String,val liquidity:String,val volume:String,val signal:String,val tokenAddress:String="",val priceUsd:Double=0.0,val pairAddress:String="",val solUsdPrice:Double=0.0)
 
 @Composable
@@ -113,9 +113,9 @@ private fun SniperRoot() {
             topBar={ Header(botRunning,paperMode,onSettings={screen=Screen.Settings}) },
             bottomBar={
                 NavigationBar(containerColor=Panel) {
-                    val entries=listOf(Screen.Dashboard,Screen.Scanner,Screen.Signals,Screen.Positions,Screen.Journal,Screen.Settings)
-                    val labels=listOf("Home","Scan","Signals","Positions","Journal","Settings")
-                    val icons=listOf(Icons.Default.Dashboard,Icons.Default.Search,Icons.Default.Bolt,Icons.Default.ShowChart,Icons.Default.History,Icons.Default.Settings)
+                    val entries=listOf(Screen.Dashboard,Screen.Scanner,Screen.Signals,Screen.Positions,Screen.Journal,Screen.WalletRadar,Screen.Settings)
+                    val labels=listOf("Home","Scan","Signals","Positions","Journal","Wallets","Settings")
+                    val icons=listOf(Icons.Default.Dashboard,Icons.Default.Search,Icons.Default.Bolt,Icons.Default.ShowChart,Icons.Default.History,Icons.Default.AccountBalanceWallet,Icons.Default.Settings)
                     entries.forEachIndexed { index, entry ->
                         NavigationBarItem(selected=screen==entry,onClick={screen=entry},icon={Icon(icons[index],contentDescription=labels[index])},label={Text(labels[index],fontSize=9.sp)},colors=NavigationBarItemDefaults.colors(selectedIconColor=Cyan,selectedTextColor=Cyan,indicatorColor=PanelBorder,unselectedIconColor=Muted,unselectedTextColor=Muted))
                     }
