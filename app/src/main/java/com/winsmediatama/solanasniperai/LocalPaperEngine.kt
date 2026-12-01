@@ -27,14 +27,14 @@ class LocalPaperEngine(context:Context) {
     @Synchronized
     fun openPosition(tokenAddress:String,symbol:String,name:String,amountSol:Double,price:Double,slPercent:Double=-20.0,tp1Percent:Double=75.0,tp2Percent:Double=100.0):Result<PaperPosition>{
         if(tokenAddress.isBlank())return Result.failure(IllegalArgumentException("Token address missing"))
-        if(amountSol<=0||amountSol>0.01)return Result.failure(IllegalArgumentException("Position size must be >0 and <=0.01 SOL"))
+        if(amountSol<=0||!amountSol.isFinite())return Result.failure(IllegalArgumentException("Position size must be greater than zero"))
         if(price<=0||!price.isFinite())return Result.failure(IllegalArgumentException("Invalid entry price"))
         if(slPercent>=0||tp1Percent<=0||tp2Percent<=tp1Percent)return Result.failure(IllegalArgumentException("Invalid SL/TP strategy values"))
-        if(dailyLossLimitReached())return Result.failure(IllegalStateException("Daily paper loss limit reached (-25% of 0.01 SOL)"))
+        if(dailyLossLimitReached())return Result.failure(IllegalStateException("Daily paper loss limit reached (-25% of configured initial balance)"))
         val open=positions("OPEN")
         if(open.size>=3)return Result.failure(IllegalStateException("Maximum 3 open paper positions"))
         val allocated=open.sumOf{it.amountSol*(if(it.tp1Hit)0.5 else 1.0)}
-        if(allocated+amountSol>0.01+1e-9)return Result.failure(IllegalStateException("Paper capital limit 0.01 SOL exceeded"))
+        if(allocated+amountSol>availableBalanceSol()+allocated+1e-9)return Result.failure(IllegalStateException("Insufficient virtual balance"))
         if(availableBalanceSol()+1e-9<amountSol)return Result.failure(IllegalStateException("Insufficient virtual balance"))
         if(open.any{it.tokenAddress.equals(tokenAddress,true)})return Result.failure(IllegalStateException("Token already has an open position"))
         val id=UUID.randomUUID().toString();val now=System.currentTimeMillis()
@@ -107,7 +107,7 @@ class LocalPaperEngine(context:Context) {
         val sql="SELECT COALESCE(SUM(CASE WHEN status='CLOSED' THEN realized_pnl_sol ELSE partial_pnl_sol + amount_sol*(CASE WHEN tp1_hit=1 THEN 0.5 ELSE 1.0 END)*(current_price/entry_price*0.99*0.99*0.995*0.995-1.0) END),0) FROM positions WHERE (closed_at>=? OR (status='OPEN' AND created_at>=?))"
         val cursor=db.readableDatabase.rawQuery(sql,arrayOf(start.toString(),start.toString()))
         val dailyPnl=cursor.use{if(it.moveToFirst())it.getDouble(0)else 0.0}
-        return dailyPnl<=-0.0025
+        return dailyPnl<=-(initialBalanceSol()*0.25)
     }
     private fun netPnl(amount:Double,entry:Double,exit:Double):Double {
         // Paper assumptions: 1% entry slippage, 1% exit slippage, 0.5% fee on each side.
@@ -115,7 +115,7 @@ class LocalPaperEngine(context:Context) {
         return amount*(adjustedRatio-1.0)
     }
 
-    fun availableBalanceSol():Double {
+    fun initialBalanceSol():Double {\n        val c=db.readableDatabase.rawQuery("SELECT initial_balance FROM wallet WHERE id=1",null)\n        return c.use{if(it.moveToFirst())it.getDouble(0)else 0.01}\n    }\n    @Synchronized\n    fun resetPaperTrading(initialBalance:Double):Result<Unit>{\n        if(initialBalance<=0||!initialBalance.isFinite())return Result.failure(IllegalArgumentException("Initial balance must be greater than zero"))\n        val writable=db.writableDatabase\n        writable.beginTransaction()\n        try {\n            writable.delete("positions",null,null)\n            writable.delete("journal",null,null)\n            writable.execSQL("UPDATE wallet SET initial_balance=?,cash_balance=? WHERE id=1",arrayOf(initialBalance,initialBalance))\n            writable.setTransactionSuccessful()\n        } finally { writable.endTransaction() }\n        return Result.success(Unit)\n    }\n    fun availableBalanceSol():Double {
         val c=db.readableDatabase.rawQuery("SELECT cash_balance FROM wallet WHERE id=1",null)
         return c.use{if(it.moveToFirst())it.getDouble(0)else 0.01}
     }
