@@ -160,7 +160,7 @@ async def health():
     return {"status": "ok", "mode": "paper", "live_trading_enabled": False}
 
 @app.get("/api/v1/market/search")
-async def search_market(q: str = "SOL"):
+async def search_market(q: str = "SOL", min_liquidity_usd: float = 0, min_score: int = 0, limit: int = 50, include_rejected: bool = True):
     """Search DexScreener and return Solana pairs with heuristic momentum/risk metadata."""
     try:
         async with httpx.AsyncClient(timeout=12) as client:
@@ -170,10 +170,12 @@ async def search_market(q: str = "SOL"):
     except httpx.HTTPError as exc:
         raise HTTPException(status_code=502, detail="Market data provider unavailable") from exc
 
+    if min_liquidity_usd < 0 or min_score < 0 or min_score > 100 or limit < 1 or limit > 50:
+        raise HTTPException(status_code=400, detail="Invalid scanner filter parameters")
     pairs = payload.get("pairs") or []
     sol_pairs = [p for p in pairs if p.get("chainId") == "solana"]
     result = []
-    for p in sol_pairs[:50]:
+    for p in sol_pairs:
         item = {
             "chain": p.get("chainId"),
             "pair_address": p.get("pairAddress"),
@@ -190,8 +192,10 @@ async def search_market(q: str = "SOL"):
         }
         item.update(score_market_pair(p))
         result.append(item)
-    result.sort(key=lambda item: item["momentum_score"], reverse=True)
-    return {"query": q, "count": len(result), "pairs": result, "fetched_at": datetime.now(timezone.utc).isoformat()}
+    result = [item for item in result if item["liquidity_usd"] >= min_liquidity_usd and item["momentum_score"] >= min_score and (include_rejected or not item["scanner_status"].startswith("REJECT"))]
+    result.sort(key=lambda item: (item["scanner_status"] == "WATCH_HIGH_SCORE", item["momentum_score"], -item["risk_assessment"]["market_risk_score"]), reverse=True)
+    result = result[:limit]
+    return {"query": q, "filters": {"min_liquidity_usd": min_liquidity_usd, "min_score": min_score, "limit": limit, "include_rejected": include_rejected}, "count": len(result), "pairs": result, "fetched_at": datetime.now(timezone.utc).isoformat()}
 
 @app.get("/api/v1/risk/token/{token_address}")
 async def token_risk(token_address: str):
@@ -245,6 +249,10 @@ async def close_paper_position(position_id: int, request: PaperCloseRequest):
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return {"mode": "paper", "position": position, "live_execution": False}
+
+@app.get("/api/v1/paper/stats")
+async def paper_stats():
+    return {"mode": "paper", "stats": paper_engine.stats(), "live_execution": False}
 
 @app.get("/api/v1/paper/journal")
 async def paper_journal(limit: int = 100):
