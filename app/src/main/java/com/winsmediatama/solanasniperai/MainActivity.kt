@@ -87,6 +87,8 @@ private fun SniperRoot() {
                         val entry=paperEngine.openPosition(token.tokenAddress,token.symbol,token.name,0.002,token.priceUsd,maxPositions,solUsdPrice=token.solUsdPrice)
                         if(entry.isSuccess)open=paperEngine.positions("OPEN")
                     }
+                    // Auto paper-copy follows only wallets that pass the saved quality gate.
+                    runCatching { WalletCopyMonitor.poll(context,paperEngine,maxPositions) }
                     refreshLocal++
                 }
                 delay(30_000)
