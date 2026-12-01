@@ -62,7 +62,7 @@ private fun SniperRoot() {
     val journal=remember(refreshLocal) { paperEngine.journalEvents() }
     val stats=remember(refreshLocal) { paperEngine.stats() }
     val lifecycleOwner=LocalLifecycleOwner.current
-    LaunchedEffect(botRunning,lifecycleOwner) {
+    LaunchedEffect(botRunning,paperMode,lifecycleOwner) {
         if(botRunning && paperMode) lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while(isActive) {
                 val result=MarketApi.scanSolanaAwait()
@@ -204,7 +204,9 @@ private fun Scanner(paperEnabled:Boolean,onScan:()->Unit,scanCount:Int,onResults
     var error by remember { mutableStateOf<String?>(null) }
     var liveTokens by remember { mutableStateOf<List<Token>>(emptyList()) }
     var scannedAt by remember { mutableStateOf<String?>(null) }
-    var entryAmount by remember { mutableStateOf("0.002") }\n    var entryMessage by remember { mutableStateOf<String?>(null) }\n    
+    var entryAmount by remember { mutableStateOf("0.002") }
+    var entryMessage by remember { mutableStateOf<String?>(null) }
+    
     LazyColumn(contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
         item { Section("Market Scanner",if(liveTokens.isNotEmpty())"LIVE DATA" else "SOLANA MARKET") }
         item { Text("Direct market-data connection · Android only · no backend server",color=Muted,fontSize=10.sp) }
@@ -231,7 +233,9 @@ private fun Scanner(paperEnabled:Boolean,onScan:()->Unit,scanCount:Int,onResults
                 Button(onClick={onPaperEntry(token,amount).onSuccess{entryMessage="Paper position opened: "+token.symbol}.onFailure{entryMessage=it.message}},enabled=paperEnabled&&token.tokenAddress.isNotBlank()&&token.priceUsd>0&&token.score>=78&&token.signal.contains("RISK OBSERVATION")&&!token.signal.contains("REJECT")&&amount in 0.000001..0.01) {
                     Icon(Icons.Default.Add,contentDescription=null);Spacer(Modifier.width(4.dp));Text("Open Paper Position")
                 }
-                if(entryMessage!=null)Text(entryMessage!!,color=if(entryMessage!!.startsWith("Paper position opened"))Green else Red,fontSize=10.sp)\n                if(token.score<78)Text("Entry disabled: score below threshold 78",color=Muted,fontSize=9.sp)\n                if(!paperEnabled)Text("Paper mode is disabled in Settings",color=Muted,fontSize=9.sp)
+                if(entryMessage!=null)Text(entryMessage!!,color=if(entryMessage!!.startsWith("Paper position opened"))Green else Red,fontSize=10.sp)
+                if(token.score<78)Text("Entry disabled: score below threshold 78",color=Muted,fontSize=9.sp)
+                if(!paperEnabled)Text("Paper mode is disabled in Settings",color=Muted,fontSize=9.sp)
             }
         }
         item { SafetyCard() }
