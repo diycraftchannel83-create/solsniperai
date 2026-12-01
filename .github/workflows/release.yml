@@ -67,10 +67,12 @@ jobs:
           RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+          VERSION_NAME: ${{ inputs.version_name }}
+          VERSION_CODE: ${{ inputs.version_code }}
         run: |
           gradle assembleRelease bundleRelease \
-            -PversionName=${{ inputs.version_name }} \
-            -PversionCode=${{ inputs.version_code }}
+            "-PversionName=$VERSION_NAME" \
+            "-PversionCode=$VERSION_CODE"
 
       - name: Rename release files
         run: |
