@@ -280,7 +280,7 @@ private fun TokenCard(token:Token) {
             Mini("PRICE",token.price)
             Mini("MOVE",token.move,Green)
             Mini("LIQUIDITY",token.liquidity)
-            Mini("VOL 5M",token.volume)
+            Mini("VOL 24H",token.volume)
         }
         Spacer(Modifier.height(8.dp))
         ChipText(token.signal,if(token.score>=85)Green else Cyan)
