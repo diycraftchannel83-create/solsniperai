@@ -56,13 +56,21 @@ object WalletCopyMonitor {
                         priceMap[sig.tokenAddress]?:0.0
                     }
                     if(price<=0){skipped++;continue}
-                    val amount=minOf(copyAmount,maxWallet)
+                    val allocationsKey="wallet_allocations_"+addr
+                    val allocations=try{JSONObject(prefs.getString(allocationsKey,"{}"))}catch(_:Exception){JSONObject()}
+                    val allocated=allocations.optDouble("total",0.0)
+                    val amount=minOf(copyAmount,maxWallet-allocated)
+                    if(amount<=0.000001){skipped++;continue}
                     val entry=engine.openPosition(sig.tokenAddress,sig.symbol,sig.symbol,amount,price,maxPositions)
-                    if(entry.isSuccess){copied++;prefs.edit().putBoolean(dedupe,true).apply()}else skipped++
+                    if(entry.isSuccess){copied++;allocations.put("total",allocated+amount).put(sig.tokenAddress,amount);prefs.edit().putString(allocationsKey,allocations.toString()).putBoolean(dedupe,true).apply()}else skipped++
                 }else if(side=="SELL"){
                     val matching=engine.positions("OPEN").filter{it.tokenAddress.equals(sig.tokenAddress,true)}
                     matching.forEach{p->engine.closePosition(p.id,p.currentPrice,"WALLET_COPY_EXIT");closed++}
-                    prefs.edit().putBoolean(dedupe,true).apply()
+                    val allocationsKey="wallet_allocations_"+addr
+                    val allocations=try{JSONObject(prefs.getString(allocationsKey,"{}"))}catch(_:Exception){JSONObject()}
+                    val released=allocations.optDouble(sig.tokenAddress,0.0)
+                    allocations.remove(sig.tokenAddress);allocations.put("total",(allocations.optDouble("total",0.0)-released).coerceAtLeast(0.0))
+                    prefs.edit().putString(allocationsKey,allocations.toString()).putBoolean(dedupe,true).apply()
                 }else skipped++
             }
             prefs.edit().putLong(cursorKey,newCursor).apply()
