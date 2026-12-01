@@ -58,7 +58,8 @@ private fun SniperRoot() {
     var screen by remember { mutableStateOf(Screen.Dashboard) }
     var botRunning by remember { mutableStateOf(false) }
     var paperMode by remember { mutableStateOf(true) }
-    var scanCount by remember { mutableIntStateOf(0) }\n    var backendUrl by remember { mutableStateOf(BackendApi.baseUrl) }
+    var scanCount by remember { mutableIntStateOf(0) }
+    var backendUrl by remember { mutableStateOf(BackendApi.baseUrl) }
     MaterialTheme(colorScheme = darkColorScheme(background=Night,surface=Panel,primary=Violet,secondary=Cyan)) {
         Scaffold(
             containerColor=Night,
