@@ -39,7 +39,8 @@ def _db():
     """)
     existing = {row[1] for row in conn.execute("PRAGMA table_info(paper_positions)").fetchall()}
     if "current_price" not in existing:
-        conn.execute("ALTER TABLE paper_positions ADD COLUMN current_price REAL")\n    conn.commit()
+        conn.execute("ALTER TABLE paper_positions ADD COLUMN current_price REAL")
+    conn.commit()
     return conn
 
 @contextmanager
