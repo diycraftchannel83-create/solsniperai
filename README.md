@@ -19,7 +19,7 @@ Standalone Android app. No FastAPI backend, PC server, VPS, or hosted backend. M
 - Kotlin + Jetpack Compose + Material 3
 - Package: `com.winsmediatama.solanasniperai`
 - minSdk 26 / targetSdk 35
-- Direct DexScreener HTTPS API client
+- Direct DexScreener HTTPS API client (latest Solana token profiles + pair-search fallback)
 - SQLite local database for positions and journal
 - WorkManager periodic paper monitoring (15-minute interval; Android may defer it)
 - Foreground auto scanner every 30 seconds while the app is active
