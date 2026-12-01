@@ -72,9 +72,9 @@ object BirdeyeWalletApi {
             if(hash.isBlank())continue
             val base=tx.optJSONObject("base")
             val quote=tx.optJSONObject("quote")
-            val nativeQuotes=setOf("So11111111111111111111111111111111111111112","EPjFWdd5AufqSSqeM2qY6mW8Fq8d4p5a1b2c3d4e5","Es9vMFrzaCER1aKkVJ9J7WZ9gN2vKqz6rXq4mY2x")
             val legs=listOfNotNull(base,quote)
-            val candidate=legs.firstOrNull{!nativeQuotes.contains(it.optString("address"))&&it.optString("address").isNotBlank()}?:base?:quote
+            val quoteSymbols=setOf("SOL","WSOL","USDC","USDT")
+            val candidate=legs.firstOrNull{!quoteSymbols.contains(it.optString("symbol").uppercase())&&it.optString("address").isNotBlank()}?:base?:quote?:base?:quote
             val token=candidate?.optString("address",tx.optString("token_address",tx.optString("tokenAddress","")))?:tx.optString("token_address",tx.optString("tokenAddress",""))
             if(token.isBlank())continue
             val swapType=candidate?.optString("type_swap","")?.lowercase().orEmpty()
