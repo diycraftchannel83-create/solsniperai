@@ -138,6 +138,10 @@ object MarketApi {
         }.start()
     }
 
+    suspend fun refreshPricesAwait(tokenAddresses:List<String>):Result<Map<String,Double>> = suspendCancellableCoroutine { continuation ->
+        refreshPrices(tokenAddresses) { result -> if(continuation.isActive) continuation.resume(result) }
+    }
+
     private fun scorePair(liquidity: Double, volume24h: Double, change1h: Double, change5m: Double, buys: Int, sells: Int): Int {
         var score = 0
         score += when {
