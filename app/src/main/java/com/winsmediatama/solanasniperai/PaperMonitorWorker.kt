@@ -8,7 +8,6 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.TimeUnit
@@ -21,14 +20,13 @@ class PaperMonitorWorker(context:Context,params:WorkerParameters):CoroutineWorke
             if(open.isEmpty())return@withContext Result.success()
             val addresses=open.map{it.tokenAddress}.filter{it.isNotBlank()}.distinct().take(30)
             if(addresses.isEmpty())return@withContext Result.success()
-            val url=URL("https://api.dexscreener.com/latest/dex/tokens/"+addresses.joinToString(","))
+            val url=URL("https://api.dexscreener.com/tokens/v1/solana/"+addresses.joinToString(","))
             val connection=url.openConnection() as HttpURLConnection
             connection.connectTimeout=10000;connection.readTimeout=15000;connection.requestMethod="GET"
             val code=connection.responseCode
             if(code !in 200..299){connection.disconnect();return@withContext Result.retry()}
-            val json=JSONObject(connection.inputStream.bufferedReader().use{it.readText()})
+            val pairs=org.json.JSONArray(connection.inputStream.bufferedReader().use{it.readText()})
             connection.disconnect()
-            val pairs=json.optJSONArray("pairs")
             val prices=mutableMapOf<String,Pair<Double,Double>>()
             if(pairs!=null)for(i in 0 until pairs.length()){
                 val pair=pairs.optJSONObject(i)?:continue
