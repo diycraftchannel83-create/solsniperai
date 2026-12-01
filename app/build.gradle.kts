@@ -3,18 +3,48 @@ plugins {
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+
+val releaseStoreFile = file("keystore/release.jks")
+val releaseSigningAvailable = releaseStoreFile.exists() &&
+    System.getenv("RELEASE_STORE_PASSWORD") != null &&
+    System.getenv("RELEASE_KEY_ALIAS") != null &&
+    System.getenv("RELEASE_KEY_PASSWORD") != null
+
 android {
     namespace = "com.winsmediatama.solanasniperai"
     compileSdk = 35
+
     defaultConfig {
         applicationId = "com.winsmediatama.solanasniperai"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = (project.findProperty("versionCode") as String?)?.toIntOrNull() ?: 1
+        versionName = project.findProperty("versionName") as String? ?: "0.1.0"
     }
+
+    signingConfigs {
+        if (releaseSigningAvailable) {
+            create("release") {
+                storeFile = releaseStoreFile
+                storePassword = System.getenv("RELEASE_STORE_PASSWORD")
+                keyAlias = System.getenv("RELEASE_KEY_ALIAS")
+                keyPassword = System.getenv("RELEASE_KEY_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            if (releaseSigningAvailable) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+            isMinifyEnabled = false
+        }
+    }
+
     buildFeatures { compose = true }
 }
+
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
     implementation("androidx.activity:activity-compose:1.10.0")
