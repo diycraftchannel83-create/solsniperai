@@ -12,7 +12,7 @@ data class PaperPosition(
     val stopLossPercent:Double,val takeProfit1Percent:Double,val takeProfit2Percent:Double,val status:String,val createdAt:Long,
     val closedAt:Long?,val exitPrice:Double?,val realizedPnlSol:Double,val tp1Hit:Boolean,val partialPnlSol:Double,val trailingHighPrice:Double
 ) {
-    val unrealizedPnlSol:Double get()=if(status=="OPEN"&&entryPrice>0)amountSol*(if(tp1Hit)0.5 else 1.0)*((currentPrice-entryPrice)/entryPrice) else 0.0
+    val unrealizedPnlSol:Double get()=if(status=="OPEN"&&entryPrice>0)amountSol*(if(tp1Hit)0.5 else 1.0)*((currentPrice/entryPrice)*0.99*0.99*0.995*0.995-1.0) else 0.0
     val changePercent:Double get()=if(entryPrice>0)((currentPrice-entryPrice)/entryPrice)*100 else 0.0
 }
 data class JournalEvent(val id:String,val positionId:String?,val symbol:String,val event:String,val details:String,val timestamp:Long)
@@ -91,7 +91,7 @@ class LocalPaperEngine(context:Context) {
 
     fun stats():Triple<Int,Double,Double>{
         val all=positions();val closed=all.filter{it.status=="CLOSED"};val wins=closed.count{it.realizedPnlSol>0}
-        return Triple(all.count{it.status=="OPEN"},closed.sumOf{it.realizedPnlSol},if(closed.isEmpty())0.0 else wins.toDouble()/closed.size*100)
+        return Triple(all.count{it.status=="OPEN"},closed.sumOf{it.realizedPnlSol}+all.filter{it.status=="OPEN"}.sumOf{it.partialPnlSol},if(closed.isEmpty())0.0 else wins.toDouble()/closed.size*100)
     }
     private fun journal(positionId:String?,symbol:String,event:String,details:String){
         val values=ContentValues().apply{put("id",UUID.randomUUID().toString());put("position_id",positionId);put("symbol",symbol);put("event",event);put("details",details);put("timestamp",System.currentTimeMillis())}
