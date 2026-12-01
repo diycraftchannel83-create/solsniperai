@@ -57,6 +57,7 @@ private fun SniperRoot() {
     var botRunning by remember { mutableStateOf(false) }
     val localPrefs=context.getSharedPreferences("solsniper_local_settings",android.content.Context.MODE_PRIVATE)
     var paperMode by remember { mutableStateOf(localPrefs.getBoolean("paper_enabled",true)) }
+    var maxPositions by remember { mutableIntStateOf(localPrefs.getInt("max_positions",3).coerceIn(1,100)) }
     var scanCount by remember { mutableIntStateOf(0) }
     var scanTokens by remember { mutableStateOf<List<Token>>(emptyList()) }
     var refreshLocal by remember { mutableIntStateOf(0) }
@@ -79,9 +80,9 @@ private fun SniperRoot() {
                     val eligible=candidates.filter { it.score>=78 && it.signal.contains("RISK OBSERVATION") && !it.signal.contains("REJECT") && it.tokenAddress.isNotBlank() && it.priceUsd>0 }
                     var open=paperEngine.positions("OPEN")
                     for(token in eligible) {
-                        if(open.size>=3) break
+                        if(open.size>=maxPositions) break
                         if(open.any{it.tokenAddress.equals(token.tokenAddress,true)})continue
-                        val entry=paperEngine.openPosition(token.tokenAddress,token.symbol,token.name,0.002,token.priceUsd)
+                        val entry=paperEngine.openPosition(token.tokenAddress,token.symbol,token.name,0.002,token.priceUsd,maxPositions)
                         if(entry.isSuccess)open=paperEngine.positions("OPEN")
                     }
                     refreshLocal++
@@ -123,7 +124,7 @@ private fun SniperRoot() {
                 when(screen) {
                     Screen.Dashboard -> Dashboard(botRunning,paperMode,scanCount,scanTokens,localPositions,stats.first,stats.second,paperEngine.equitySol(),paperEngine.availableBalanceSol(),onToggle={botRunning=it},onScan={scanCount++;MarketApi.scanSolana { scanResult -> scanResult.onSuccess { scanTokens=it } }},onNavigate={screen=it})
                     Screen.Scanner -> Scanner(paperEnabled=paperMode,onScan={scanCount++},scanCount=scanCount,onResults={scanTokens=it},onPaperEntry={token,amount ->
-                        val result=paperEngine.openPosition(token.tokenAddress,token.symbol,token.name,amount,token.priceUsd)
+                        val result=paperEngine.openPosition(token.tokenAddress,token.symbol,token.name,amount,token.priceUsd,maxPositions)
                         result.onSuccess { refreshLocal++ }
                         result
                     })
@@ -136,7 +137,7 @@ private fun SniperRoot() {
                         }
                     },onClose={position,price,reason -> paperEngine.closePosition(position.id,price,reason).onSuccess{refreshLocal++}})
                     Screen.Journal -> Journal(journal)
-                    Screen.Settings -> Settings(botRunning,paperMode,paperEngine.initialBalanceSol(),onRunning={botRunning=it},onPaper={paperMode=it;localPrefs.edit().putBoolean("paper_enabled",it).apply()},onResetBalance={amount -> paperEngine.resetPaperTrading(amount).onSuccess{refreshLocal++}})
+                    Screen.Settings -> Settings(botRunning,paperMode,paperEngine.initialBalanceSol(),maxPositions,onRunning={botRunning=it},onPaper={paperMode=it;localPrefs.edit().putBoolean("paper_enabled",it).apply()},onResetBalance={amount -> paperEngine.resetPaperTrading(amount).onSuccess{refreshLocal++}},onMaxPositions={value -> maxPositions=value;localPrefs.edit().putInt("max_positions",value).apply()})
                 }
             }
         }
@@ -169,7 +170,7 @@ private fun Dashboard(running:Boolean,paper:Boolean,scanCount:Int,candidates:Lis
             Metric("TOTAL SIM PNL",String.format(java.util.Locale.US,"%+.5f",realizedPnl+totalUnrealized),"SOL · realized + unrealized",Modifier.weight(1f),if(realizedPnl+totalUnrealized>=0)Green else Red)
         } }
         item { Row(horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-            Metric("OPEN POSITIONS",openCount.toString(),"max 3",Modifier.weight(1f),Violet)
+            Metric("OPEN POSITIONS",openCount.toString(),"max $maxPositions",Modifier.weight(1f),Violet)
             Metric("AVAILABLE",String.format(java.util.Locale.US,"%.5f SOL",availableSol),"virtual cash",Modifier.weight(1f),Green)
         } }
         item { BotControls(running,onToggle,onScan,scanCount) }
@@ -310,14 +311,24 @@ private fun Journal(events:List<JournalEvent>) {
 }
 
 @Composable
-private fun Settings(running:Boolean,paper:Boolean,initialBalance:Double,onRunning:(Boolean)->Unit,onPaper:(Boolean)->Unit,onResetBalance:(Double)->Result<Unit>) {\n    var balanceDialog by remember { mutableStateOf(false) }\n    var balanceInput by remember(initialBalance) { mutableStateOf(String.format(java.util.Locale.US,"%.5f",initialBalance)) }\n    var balanceError by remember { mutableStateOf<String?>(null) }
+private fun Settings(running:Boolean,paper:Boolean,initialBalance:Double,maxPositions:Int,onRunning:(Boolean)->Unit,onPaper:(Boolean)->Unit,onResetBalance:(Double)->Result<Unit>,onMaxPositions:(Int)->Unit) {
+    var balanceDialog by remember { mutableStateOf(false) }
+    var balanceInput by remember(initialBalance) { mutableStateOf(String.format(java.util.Locale.US,"%.5f",initialBalance)) }
+    var balanceError by remember { mutableStateOf<String?>(null) }
+    var maxPositionsInput by remember(maxPositions) { mutableStateOf(maxPositions.toString()) }
+    var maxPositionsError by remember { mutableStateOf<String?>(null) }
     LazyColumn(contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
         item { Section("Strategy & Risk","LOCAL CONFIG") }
         item { Text("Standalone Android mode: market data fetched directly from public APIs. No backend URL or server required.",color=Muted,fontSize=11.sp) }
         item { ToggleSetting("Paper trading mode","Simulation only; no wallet, signing or live orders. Disable to block entries.",paper,onPaper) }
         item { ToggleSetting("Auto paper scanner","Scans every 30 seconds; open position prices refresh about every 3 seconds while foregrounded. Paper simulation only.",running,onRunning) }
-        item {\n            Column(Modifier.fillMaxWidth().background(Panel,RoundedCornerShape(14.dp)).padding(14.dp)) {\n                Row(verticalAlignment=Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("Initial balance",color=Muted,fontSize=12.sp);Text(String.format(java.util.Locale.US,"%.5f SOL",initialBalance),color=Cyan,fontWeight=FontWeight.Bold,fontSize=16.sp) };Button(onClick={balanceInput=String.format(java.util.Locale.US,"%.5f",initialBalance);balanceError=null;balanceDialog=true}){Text("Set / Reset")} }\n                Text("Changing the initial balance resets paper positions and journal history.",color=Muted,fontSize=10.sp,modifier=Modifier.padding(top=5.dp))\n            }\n        }
-        item { StaticSetting("Maximum positions","3") }
+        item {
+            Column(Modifier.fillMaxWidth().background(Panel,RoundedCornerShape(14.dp)).padding(14.dp)) {
+                Row(verticalAlignment=Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("Initial balance",color=Muted,fontSize=12.sp);Text(String.format(java.util.Locale.US,"%.5f SOL",initialBalance),color=Cyan,fontWeight=FontWeight.Bold,fontSize=16.sp) };Button(onClick={balanceInput=String.format(java.util.Locale.US,"%.5f",initialBalance);balanceError=null;balanceDialog=true}){Text("Set / Reset")} }
+                Text("Changing the initial balance resets paper positions and journal history.",color=Muted,fontSize=10.sp,modifier=Modifier.padding(top=5.dp))
+            }
+        }
+        item { Column(Modifier.fillMaxWidth().background(Panel,RoundedCornerShape(14.dp)).padding(14.dp)) { Text("Maximum open positions",color=Muted,fontSize=12.sp);Spacer(Modifier.height(7.dp));Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) { OutlinedTextField(value=maxPositionsInput,onValueChange={maxPositionsInput=it;maxPositionsError=null},modifier=Modifier.weight(1f),label={Text("Positions limit")},singleLine=true);Button(onClick={val value=maxPositionsInput.toIntOrNull();if(value==null||value !in 1..100)maxPositionsError="Enter a value from 1 to 100" else {onMaxPositions(value);maxPositionsError=null}}){Text("Apply")} };if(maxPositionsError!=null)Text(maxPositionsError!!,color=Red,fontSize=10.sp);Text("Current limit: $maxPositions · 1–100 positions",color=Muted,fontSize=10.sp) } }
         item { StaticSetting("Entry score threshold","78 / 100") }
         item { StaticSetting("Stop loss","-20%") }
         item { StaticSetting("Take profit 1","+75%") }
