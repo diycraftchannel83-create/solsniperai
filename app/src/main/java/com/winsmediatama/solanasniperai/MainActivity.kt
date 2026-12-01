@@ -139,6 +139,7 @@ private fun SniperRoot() {
                         }
                     },onClose={position,price,reason -> paperEngine.closePosition(position.id,price,reason).onSuccess{refreshLocal++}})
                     Screen.Journal -> Journal(journal)
+                    Screen.WalletRadar -> WalletRadar(context)
                     Screen.Settings -> Settings(botRunning,paperMode,paperEngine.initialBalanceSol(),maxPositions,onRunning={botRunning=it},onPaper={paperMode=it;localPrefs.edit().putBoolean("paper_enabled",it).apply()},onResetBalance={amount -> paperEngine.resetPaperTrading(amount).onSuccess{refreshLocal++}},onMaxPositions={value -> maxPositions=value;localPrefs.edit().putInt("max_positions",value).apply()})
                 }
             }
