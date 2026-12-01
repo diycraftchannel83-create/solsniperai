@@ -215,9 +215,22 @@ private fun Signals() {
 
 @Composable
 private fun Positions() {
+    var monitoring by remember { mutableStateOf(false) }
+    var monitorMessage by remember { mutableStateOf<String?>(null) }
     LazyColumn(contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
-        item { Section("Open Positions","PAPER SAMPLE") }
-        item { Text("Demo positions only. No real holdings or transactions.",color=Muted,fontSize=11.sp) }
+        item { Section("Open Positions","PAPER MODE") }
+        item { Text("Sample positions remain placeholders. The monitor button calls the configured backend paper engine.",color=Muted,fontSize=11.sp) }
+        item {
+            Button(onClick={
+                monitoring=true;monitorMessage=null
+                BackendApi.monitorPaper { result ->
+                    monitoring=false
+                    result.onSuccess { monitorMessage=it }
+                    result.onFailure { monitorMessage="Monitor error: ${it.message ?: "request failed"}" }
+                }
+            },enabled=!monitoring) { Icon(Icons.Default.Refresh,contentDescription=null);Spacer(Modifier.width(5.dp));Text(if(monitoring)"Monitoring..." else "Monitor backend paper positions") }
+        }
+        if(monitorMessage!=null) item { Text(monitorMessage!!,color=Cyan,fontSize=11.sp) }
         items(demoPositions) { PositionCard(it) }
         item { StaticSetting("Stop loss","-20%") }
         item { StaticSetting("Take profit 1","+75% · simulated partial") }
