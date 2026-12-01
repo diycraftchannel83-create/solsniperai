@@ -233,8 +233,8 @@ private fun Scanner(paperEnabled:Boolean,onScan:()->Unit,scanCount:Int,onResults
     var entryMessage by remember { mutableStateOf<String?>(null) }
     
     LazyColumn(contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
-        item { Section("Market Scanner",if(liveTokens.isNotEmpty())"LIVE DATA" else "SOLANA MARKET") }
-        item { Text("Direct market-data connection · Android only · no backend server",color=Muted,fontSize=10.sp) }
+        item { Section("6H New Trending",if(liveTokens.isNotEmpty())"DEXSCREENER LIVE" else "TRENDING · 6H") }
+        item { Text("Dexscreener discovery only · new pairs created within the last 6 hours · Solana",color=Muted,fontSize=10.sp) }
         item {
             Button(onClick={loading=true;error=null;onScan();MarketApi.scanSolana { result ->
                 loading=false
@@ -242,7 +242,7 @@ private fun Scanner(paperEnabled:Boolean,onScan:()->Unit,scanCount:Int,onResults
                 result.onFailure { error=it.message ?: "Market scan failed" }
             }},enabled=!loading) { Icon(Icons.Default.Refresh,contentDescription=null);Spacer(Modifier.width(5.dp));Text(if(loading)"Scanning..." else "Scan Solana market") }
         }
-        item { Text(if(scannedAt!=null)"Last scan: $scannedAt · scan #$scanCount" else "Tap Scan to fetch live Solana market data.",color=Muted,fontSize=10.sp) }
+        item { Text(if(scannedAt!=null)"Last scan: $scannedAt · scan #$scanCount" else "Tap Scan to fetch new trending Solana pairs from the last 6 hours.",color=Muted,fontSize=10.sp) }
         if(error!=null)item{Text("Scan error: $error",color=Red,fontSize=11.sp)}
         item {
             Column(Modifier.fillMaxWidth().background(Panel,RoundedCornerShape(12.dp)).padding(12.dp)) {
