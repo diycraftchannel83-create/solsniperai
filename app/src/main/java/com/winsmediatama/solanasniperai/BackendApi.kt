@@ -15,7 +15,7 @@ object BackendApi {
     private val mainHandler = Handler(Looper.getMainLooper())
     @Volatile var baseUrl: String = "http://10.0.2.2:8000"
 
-    fun scan(query: String = "SOL", callback: (Result<List<ApiToken>>) -> Unit) {
+    fun monitorPaper(callback: (Result<String>) -> Unit) {\n        Thread {\n            var connection: HttpURLConnection? = null\n            try {\n                connection = (URL(baseUrl.trimEnd('/') + "/api/v1/paper/monitor").openConnection() as HttpURLConnection).apply {\n                    requestMethod = "POST"; doOutput = true; connectTimeout = 8000; readTimeout = 20000\n                }\n                if (connection.responseCode !in 200..299) throw IllegalStateException("Backend HTTP ${connection.responseCode}")\n                val json = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })\n                val count = json.optInt("checked", 0)\n                val exits = json.optJSONArray("triggered_exits")?.length() ?: 0\n                mainHandler.post { callback(Result.success("Checked $count open position(s); simulated exit(s): $exits")) }\n            } catch (error: Exception) {\n                mainHandler.post { callback(Result.failure(error)) }\n            } finally { connection?.disconnect() }\n        }.start()\n    }\n\n    fun scan(query: String = "SOL", callback: (Result<List<ApiToken>>) -> Unit) {
         Thread {
             var connection: HttpURLConnection? = null
             try {
