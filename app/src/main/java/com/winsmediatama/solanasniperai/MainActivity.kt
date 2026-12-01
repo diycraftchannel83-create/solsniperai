@@ -90,7 +90,7 @@ private fun SniperRoot() {
                         result.onSuccess { refreshLocal++ }.onFailure { }
                     })
                     Screen.Signals -> Signals(scanTokens)
-                    Screen.Positions -> Positions(localPositions,onRefresh={refreshLocal++},onClose={position,price,reason -> paperEngine.closePosition(position.id,price,reason).onSuccess{refreshLocal++}})
+                    Screen.Positions -> Positions(localPositions,onRefresh={\n                        val open=paperEngine.positions("OPEN")\n                        MarketApi.refreshPrices(open.map{it.tokenAddress}) { result ->\n                            result.onSuccess { prices -> open.forEach { position -> prices[position.tokenAddress]?.let { paperEngine.updatePrice(position.id,it) } };refreshLocal++ }\n                            result.onFailure { refreshLocal++ }\n                        }\n                    },onClose={position,price,reason -> paperEngine.closePosition(position.id,price,reason).onSuccess{refreshLocal++}})
                     Screen.Journal -> Journal(journal)
                     Screen.Settings -> Settings(botRunning,paperMode,onRunning={botRunning=it},onPaper={paperMode=it})
                 }
@@ -333,7 +333,7 @@ private fun PaperPositionCard(position:PaperPosition) {
             Mini("SIZE",String.format(java.util.Locale.US,"%.4f SOL",position.amountSol))
         }
         Spacer(Modifier.height(7.dp))
-        Text("SL "+position.stopLossPercent+"% · TP1 +"+position.takeProfit1Percent+"% · TP2 +"+position.takeProfit2Percent+"%",color=Muted,fontSize=9.sp)
+        Text("SL "+position.stopLossPercent+"% · TP1 +"+position.takeProfit1Percent+"%"+(if(position.tp1Hit)" ✓ partial taken" else "")+" · TP2 +"+position.takeProfit2Percent+"%",color=Muted,fontSize=9.sp)
     }
 }
 private fun priceText(value:Double):String = if(value>=0.0001) String.format(java.util.Locale.US,"%.6f",value) else String.format(java.util.Locale.US,"%.8f",value)
