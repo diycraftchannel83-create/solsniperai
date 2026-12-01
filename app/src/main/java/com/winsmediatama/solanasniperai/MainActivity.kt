@@ -122,7 +122,7 @@ private fun SniperRoot() {
         ) { padding ->
             Box(Modifier.padding(padding).fillMaxSize()) {
                 when(screen) {
-                    Screen.Dashboard -> Dashboard(botRunning,paperMode,scanCount,scanTokens,localPositions,stats.first,stats.second,paperEngine.equitySol(),paperEngine.availableBalanceSol(),onToggle={botRunning=it},onScan={scanCount++;MarketApi.scanSolana { scanResult -> scanResult.onSuccess { scanTokens=it } }},onNavigate={screen=it})
+                    Screen.Dashboard -> Dashboard(botRunning,paperMode,maxPositions,scanCount,scanTokens,localPositions,stats.first,stats.second,paperEngine.equitySol(),paperEngine.availableBalanceSol(),onToggle={botRunning=it},onScan={scanCount++;MarketApi.scanSolana { scanResult -> scanResult.onSuccess { scanTokens=it } }},onNavigate={screen=it})
                     Screen.Scanner -> Scanner(paperEnabled=paperMode,onScan={scanCount++},scanCount=scanCount,onResults={scanTokens=it},onPaperEntry={token,amount ->
                         val result=paperEngine.openPosition(token.tokenAddress,token.symbol,token.name,amount,token.priceUsd,maxPositions,solUsdPrice=token.solUsdPrice)
                         result.onSuccess { refreshLocal++ }
@@ -160,7 +160,7 @@ private fun Header(running:Boolean,paper:Boolean,onSettings:()->Unit) {
 }
 
 @Composable
-private fun Dashboard(running:Boolean,paper:Boolean,scanCount:Int,candidates:List<Token>,positions:List<PaperPosition>,openCount:Int,realizedPnl:Double,balanceSol:Double,availableSol:Double,onToggle:(Boolean)->Unit,onScan:()->Unit,onNavigate:(Screen)->Unit) {
+private fun Dashboard(running:Boolean,paper:Boolean,maxPositions:Int,scanCount:Int,candidates:List<Token>,positions:List<PaperPosition>,openCount:Int,realizedPnl:Double,balanceSol:Double,availableSol:Double,onToggle:(Boolean)->Unit,onScan:()->Unit,onNavigate:(Screen)->Unit) {
     val open=positions.filter{it.status=="OPEN"}
     val totalUnrealized=open.sumOf{it.unrealizedPnlSol}
     LazyColumn(contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
