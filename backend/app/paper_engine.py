@@ -58,6 +58,7 @@ def create_position(token_address: str, symbol: str, amount_sol: float, entry_pr
     if not 1 <= stop_loss_pct <= 50 or not 1 <= take_profit_pct <= 500:
         raise ValueError("SL/TP percentage outside allowed bounds")
     with db_session() as conn:
+        conn.execute("BEGIN IMMEDIATE")
         open_count = conn.execute("SELECT COUNT(*) FROM paper_positions WHERE status='OPEN'").fetchone()[0]
         if open_count >= 3:
             raise ValueError("Maximum 3 concurrent paper positions reached")
@@ -86,6 +87,7 @@ def close_position(position_id: int, exit_price: float, note: str = "Manual pape
     if exit_price <= 0:
         raise ValueError("Exit price must be positive")
     with db_session() as conn:
+        conn.execute("BEGIN IMMEDIATE")
         row = conn.execute("SELECT * FROM paper_positions WHERE id=?", (position_id,)).fetchone()
         if not row:
             raise LookupError("Paper position not found")
