@@ -24,8 +24,12 @@ object WalletCopyMonitor {
         val maxWallet=(prefs.getString("max_wallet_position","0.25")?.toDoubleOrNull()?:0.25).coerceAtLeast(0.001)
         val dailyLimit=(prefs.getString("daily_loss_limit","0.5")?.toDoubleOrNull()?:0.5).coerceAtLeast(0.001)
         val startBalance=engine.initialBalanceSol()
-        val dailyLoss=engine.stats().second
-        if(dailyLoss<=-dailyLimit)return@withContext WalletCopyRun(0,0,0,"Daily wallet-copy loss limit reached")
+        val dayKey=java.text.SimpleDateFormat("yyyyMMdd",java.util.Locale.US).format(java.util.Date())
+        val savedDay=prefs.getString("copy_day","")
+        if(savedDay!=dayKey)prefs.edit().putString("copy_day",dayKey).putFloat("copy_day_start_equity",engine.equitySol().toFloat()).apply()
+        val dayStart=prefs.getFloat("copy_day_start_equity",startBalance.toFloat()).toDouble()
+        val dayLoss=engine.equitySol()-dayStart
+        if(dayLoss<=-dailyLimit)return@withContext WalletCopyRun(0,0,0,"Daily wallet-copy loss limit reached")
         var copied=0;var closed=0;var skipped=0;val messages=mutableListOf<String>()
         for(i in 0 until wallets.length()){
             val w=wallets.optJSONObject(i)?:continue
@@ -33,7 +37,7 @@ object WalletCopyMonitor {
             if(addr.isBlank())continue
             val wr=w.optDouble("wr",0.0);val pnl=w.optDouble("pnl",0.0);val trades=w.optInt("trades",0)
             val dd=w.optDouble("dd",100.0);val pf=w.optDouble("pf",0.0);val avgLoss=w.optDouble("avgLoss",100.0);val age=w.optInt("age",0);val active=w.optInt("active",0)
-            val pass=wr>=minWr&&pnl>minPnl&&trades>=minTrades&&dd<=maxDd&&pf>=minPf&&avgLoss<=maxLoss&&age>=minAge&&active>=minActive
+            val pass=w.optBoolean("verified",false)&&wr>=minWr&&pnl>minPnl&&trades>=minTrades&&dd<=maxDd&&pf>=minPf&&avgLoss<=maxLoss&&age>=minAge&&active>=minActive
             if(!pass){skipped++;continue}
             val cursorKey="wallet_cursor_"+addr
             var cursor=prefs.getLong(cursorKey,0L)
