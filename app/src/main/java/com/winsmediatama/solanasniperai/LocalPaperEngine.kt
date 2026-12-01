@@ -27,10 +27,13 @@ class LocalPaperEngine(context:Context) {
     fun openPosition(tokenAddress:String,symbol:String,name:String,amountSol:Double,price:Double,slPercent:Double=-20.0,tp1Percent:Double=75.0,tp2Percent:Double=100.0):Result<PaperPosition>{
         if(tokenAddress.isBlank())return Result.failure(IllegalArgumentException("Token address missing"))
         if(amountSol<=0||amountSol>0.01)return Result.failure(IllegalArgumentException("Position size must be >0 and <=0.01 SOL"))
-        if(price<=0||!price.isFinite())return Result.failure(IllegalArgumentException("Invalid entry price"))\n        if(slPercent>=0||tp1Percent<=0||tp2Percent<=tp1Percent)return Result.failure(IllegalArgumentException("Invalid SL/TP strategy values"))
+        if(price<=0||!price.isFinite())return Result.failure(IllegalArgumentException("Invalid entry price"))
+        if(slPercent>=0||tp1Percent<=0||tp2Percent<=tp1Percent)return Result.failure(IllegalArgumentException("Invalid SL/TP strategy values"))
         if(dailyLossLimitReached())return Result.failure(IllegalStateException("Daily paper loss limit reached (-25% of 0.01 SOL)"))
         val open=positions("OPEN")
-        if(open.size>=3)return Result.failure(IllegalStateException("Maximum 3 open paper positions"))\n        val allocated=open.sumOf{it.amountSol*(if(it.tp1Hit)0.5 else 1.0)}\n        if(allocated+amountSol>0.01+1e-9)return Result.failure(IllegalStateException("Paper capital limit 0.01 SOL exceeded"))
+        if(open.size>=3)return Result.failure(IllegalStateException("Maximum 3 open paper positions"))
+        val allocated=open.sumOf{it.amountSol*(if(it.tp1Hit)0.5 else 1.0)}
+        if(allocated+amountSol>0.01+1e-9)return Result.failure(IllegalStateException("Paper capital limit 0.01 SOL exceeded"))
         if(open.any{it.tokenAddress.equals(tokenAddress,true)})return Result.failure(IllegalStateException("Token already has an open position"))
         val id=UUID.randomUUID().toString();val now=System.currentTimeMillis()
         val values=ContentValues().apply{
