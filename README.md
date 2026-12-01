@@ -49,3 +49,11 @@ Preliminary risk heuristic also considers liquidity, pair age, transaction depth
 
 ## Build
 CI is manual and requires explicit `final_build=true`. No build is run during development until the final audit stage.
+
+
+## Keyless Wallet Radar
+- No Birdeye API key: wallet signatures and token-balance changes are scanned via public Solana RPC endpoints.
+- Public RPC providers can throttle requests or return incomplete data; scanner is limited to recent transactions and uses endpoint fallback.
+- A successful RPC scan marks the address as scanned, but **win rate, PnL, drawdown, profit factor, and average loss are still manually entered/unverified**. Qualification uses these configured metrics plus RPC scan activity/trade count; do not treat it as verified performance.
+- Paper-follow only. No private keys or live trading.
+- Wallet discovery is address-based at this stage: paste a wallet to scan it. Automatic discovery of unknown trader wallets from DEX/pool activity is not yet implemented.
