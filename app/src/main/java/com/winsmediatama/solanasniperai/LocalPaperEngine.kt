@@ -78,7 +78,7 @@ class LocalPaperEngine(context:Context) {
     }
     private fun dailyLossLimitReached():Boolean{
         val start=Calendar.getInstance().apply{set(Calendar.HOUR_OF_DAY,0);set(Calendar.MINUTE,0);set(Calendar.SECOND,0);set(Calendar.MILLISECOND,0)}.timeInMillis
-        val sql="SELECT COALESCE(SUM(CASE WHEN status='CLOSED' THEN realized_pnl_sol ELSE partial_pnl_sol + amount_sol*(current_price/entry_price*0.99*0.99*0.995*0.995-1.0) END),0) FROM positions WHERE (closed_at>=? OR (status='OPEN' AND created_at>=?))"
+        val sql="SELECT COALESCE(SUM(CASE WHEN status='CLOSED' THEN realized_pnl_sol ELSE partial_pnl_sol + amount_sol*(CASE WHEN tp1_hit=1 THEN 0.5 ELSE 1.0 END)*(current_price/entry_price*0.99*0.99*0.995*0.995-1.0) END),0) FROM positions WHERE (closed_at>=? OR (status='OPEN' AND created_at>=?))"
         val cursor=db.readableDatabase.rawQuery(sql,arrayOf(start.toString(),start.toString()))
         val dailyPnl=cursor.use{if(it.moveToFirst())it.getDouble(0)else 0.0}
         return dailyPnl<=-0.0025
