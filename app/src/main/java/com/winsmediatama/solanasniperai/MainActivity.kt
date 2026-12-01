@@ -1,7 +1,12 @@
 package com.winsmediatama.solanasniperai
 
 import android.os.Bundle
-import androidx.compose.ui.platform.LocalContext\nimport androidx.lifecycle.Lifecycle\nimport androidx.lifecycle.repeatOnLifecycle\nimport androidx.lifecycle.compose.LocalLifecycleOwner\nimport kotlinx.coroutines.delay\nimport kotlinx.coroutines.isActive
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.BorderStroke
@@ -113,7 +118,13 @@ private fun SniperRoot() {
                         result.onSuccess { refreshLocal++ }.onFailure { }
                     })
                     Screen.Signals -> Signals(scanTokens)
-                    Screen.Positions -> Positions(localPositions,onRefresh={\n                        val open=paperEngine.positions("OPEN")\n                        MarketApi.refreshPrices(open.map{it.tokenAddress}) { result ->\n                            result.onSuccess { prices -> open.forEach { position -> prices[position.tokenAddress]?.let { paperEngine.updatePrice(position.id,it) } };refreshLocal++ }\n                            result.onFailure { refreshLocal++ }\n                        }\n                    },onClose={position,price,reason -> paperEngine.closePosition(position.id,price,reason).onSuccess{refreshLocal++}})
+                    Screen.Positions -> Positions(localPositions,onRefresh={
+                        val open=paperEngine.positions("OPEN")
+                        MarketApi.refreshPrices(open.map{it.tokenAddress}) { result ->
+                            result.onSuccess { prices -> open.forEach { position -> prices[position.tokenAddress]?.let { paperEngine.updatePrice(position.id,it) } };refreshLocal++ }
+                            result.onFailure { refreshLocal++ }
+                        }
+                    },onClose={position,price,reason -> paperEngine.closePosition(position.id,price,reason).onSuccess{refreshLocal++}})
                     Screen.Journal -> Journal(journal)
                     Screen.Settings -> Settings(botRunning,paperMode,onRunning={botRunning=it},onPaper={paperMode=it})
                 }
