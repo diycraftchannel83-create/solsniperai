@@ -2,7 +2,7 @@ import unittest
 from app.main import assess_pair_risk, score_market_pair
 
 class MarketRiskTests(unittest.TestCase):
-    def test_low_liquidity_is_high_risk(self):
+    def test_low_liquidity_is_elevated_risk(self):
         result = assess_pair_risk({"liquidity": {"usd": 1200}})
         self.assertGreaterEqual(result["market_risk_score"], 35)
         self.assertEqual(result["market_risk_level"], "ELEVATED")
