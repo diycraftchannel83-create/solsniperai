@@ -6,7 +6,7 @@ on:
         description: "Run the final APK build when development is complete"
         required: false
         type: boolean
-        default: true
+        default: false
 jobs:
   build:
     if: ${{ inputs.final_build }}
