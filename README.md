@@ -1,25 +1,33 @@
-# Solana Sniper AI — Android MVP
+# Solana Sniper AI — Android Standalone
 
-Native Android companion app for Solana market scanning and paper-trading controls.
+Native Android app for direct Solana market scanning and paper-trading development.
 
-**Safety:** Current MVP is UI/demo only. Live trading, wallet signing, private-key storage, and real swap execution are not implemented. The UI uses clearly labeled sample market/position data.
+**Architecture:** Android-only. No FastAPI backend, PC server, VPS, or hosted backend required. Market data is fetched directly from public APIs over HTTPS.
+
+**Safety:** Paper/demo mode only. Live trading, wallet signing, private-key storage, and real swap execution are not implemented.
 
 ## Android
 - Kotlin + Jetpack Compose + Material 3
 - Package: `com.winsmediatama.solanasniperai`
 - minSdk 26, targetSdk 35
 - Dashboard, Scanner, Signals, Positions, Journal, Settings
-- Start/Pause UI control; demo scanner refresh
-- Risk display: SL -20%, TP1 +75%, TP2 +100%
-- Live trading remains locked
+- Direct DexScreener market data via HTTPS
+- Transparent momentum score (0–100) and preliminary market-risk heuristics
+- Paper-only controls; live trading remains locked
+
+## Scanner
+The scanner queries DexScreener directly from Android, filters Solana pairs, and calculates a preliminary score based on liquidity, 24-hour volume, 1-hour/5-minute momentum, transaction flow, and volume/liquidity activity.
+
+These are market heuristics, **not token-security verification**. Mint/freeze authority, holder concentration, LP lock/burn, and sellability are not yet verified.
+
+## Planned work
+1. Standalone market scanner and error/loading handling
+2. Room local database for paper positions, journal, settings, and watchlist
+3. Native paper-trading engine with fee/slippage simulation
+4. SL/TP monitoring, trailing stop, partial TP, and daily loss protection
+5. WorkManager background refresh (Android background limits apply)
+6. Backtesting and performance validation
+7. Optional live execution only after separate safety review
 
 ## Build
-Open with Android Studio and sync Gradle, then Run.
-CI workflow runs `assembleDebug` and uploads the debug APK artifact.
-
-## Roadmap
-1. Backend FastAPI API integration
-2. Real market scanner data and signal scoring
-3. Paper-trading engine with fee/slippage simulation
-4. Backtesting and risk validation
-5. Optional live execution only after independent safety review
+Open in Android Studio and sync Gradle. CI build remains manual; do not trigger a build until the final development stage.
