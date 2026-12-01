@@ -1,6 +1,9 @@
 name: Android Release APK & AAB
 
 on:
+  push:
+    branches:
+      - main
   workflow_dispatch:
     inputs:
       version_name:
@@ -67,29 +70,31 @@ jobs:
           RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
-          VERSION_NAME: ${{ inputs.version_name }}
-          VERSION_CODE: ${{ inputs.version_code }}
+          VERSION_NAME: ${{ inputs.version_name || format('1.0.0-ci.{0}', github.run_number) }}
+          VERSION_CODE: ${{ inputs.version_code || github.run_number }}
         run: |
           gradle assembleRelease bundleRelease \
             "-PversionName=$VERSION_NAME" \
             "-PversionCode=$VERSION_CODE"
 
       - name: Rename release files
+        env:
+          VERSION_NAME: ${{ inputs.version_name || format('1.0.0-ci.{0}', github.run_number) }}
         run: |
           mkdir -p release-files
-          cp app/build/outputs/apk/release/app-release.apk "release-files/SolanaSniperAI-${{ inputs.version_name }}.apk"
-          cp app/build/outputs/bundle/release/app-release.aab "release-files/SolanaSniperAI-${{ inputs.version_name }}.aab"
+          cp app/build/outputs/apk/release/app-release.apk "release-files/SolanaSniperAI-${VERSION_NAME}.apk"
+          cp app/build/outputs/bundle/release/app-release.aab "release-files/SolanaSniperAI-${VERSION_NAME}.aab"
 
       - name: Upload release artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: SolanaSniperAI-release-${{ inputs.version_name }}
+          name: SolanaSniperAI-release-${{ inputs.version_name || format('1.0.0-ci.{0}', github.run_number) }}
           path: release-files/*
           if-no-files-found: error
           retention-days: 30
 
       - name: Create GitHub Release
-        if: ${{ inputs.create_github_release }}
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.create_github_release }}
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ inputs.version_name }}
