@@ -47,18 +47,6 @@ class MainActivity : ComponentActivity() {
 
 private enum class Screen { Dashboard, Scanner, Signals, Positions, Journal, Settings }
 data class Token(val symbol:String,val name:String,val score:Int,val price:String,val move:String,val liquidity:String,val volume:String,val signal:String,val tokenAddress:String="",val priceUsd:Double=0.0,val pairAddress:String="")
-private data class Position(val symbol:String,val entry:String,val current:String,val pnl:String,val amount:String)
-
-private val demoTokens = listOf(
-    Token("MOON","Moon Cat",87,"$0.00004321","+18.2%","$42.5K","$13.8K","PAPER WATCH"),
-    Token("NOVA","Nova Token",82,"$0.001827","+12.6%","$27.2K","$8.4K","WATCH"),
-    Token("FROG","Frog Meme",76,"$0.00000882","+7.4%","$15.1K","$3.2K","WATCH"),
-    Token("ORBIT","Orbit",68,"$0.00321","+3.1%","$11.3K","$2.9K","WATCH")
-)
-private val demoPositions = listOf(
-    Position("MOON","$0.00003800","$0.00004321","+13.7%","0.002 SOL"),
-    Position("NOVA","$0.00171000","$0.00182700","+6.8%","0.002 SOL")
-)
 
 @Composable
 private fun SniperRoot() {
@@ -75,7 +63,7 @@ private fun SniperRoot() {
     val stats=remember(refreshLocal) { paperEngine.stats() }
     val lifecycleOwner=LocalLifecycleOwner.current
     LaunchedEffect(botRunning,lifecycleOwner) {
-        if(botRunning) lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+        if(botRunning && paperMode) lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while(isActive) {
                 val result=MarketApi.scanSolanaAwait()
                 result.onSuccess { candidates ->
@@ -113,7 +101,7 @@ private fun SniperRoot() {
             Box(Modifier.padding(padding).fillMaxSize()) {
                 when(screen) {
                     Screen.Dashboard -> Dashboard(botRunning,paperMode,scanCount,scanTokens,localPositions,stats.first,stats.second,onToggle={botRunning=it},onScan={scanCount++},onNavigate={screen=it})
-                    Screen.Scanner -> Scanner(onScan={scanCount++},scanCount=scanCount,onResults={scanTokens=it},onPaperEntry={token,amount ->
+                    Screen.Scanner -> Scanner(paperEnabled=paperMode,onScan={scanCount++},scanCount=scanCount,onResults={scanTokens=it},onPaperEntry={token,amount ->
                         val result=paperEngine.openPosition(token.tokenAddress,token.symbol,token.name,amount,token.priceUsd)
                         result.onSuccess { refreshLocal++ }.onFailure { }
                     })
@@ -211,12 +199,12 @@ private fun BotControls(running:Boolean,onToggle:(Boolean)->Unit,onScan:()->Unit
 }
 
 @Composable
-private fun Scanner(onScan:()->Unit,scanCount:Int,onResults:(List<Token>)->Unit,onPaperEntry:(Token,Double)->Unit) {
+private fun Scanner(paperEnabled:Boolean,onScan:()->Unit,scanCount:Int,onResults:(List<Token>)->Unit,onPaperEntry:(Token,Double)->Result<PaperPosition>) {
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var liveTokens by remember { mutableStateOf<List<Token>>(emptyList()) }
     var scannedAt by remember { mutableStateOf<String?>(null) }
-    var entryAmount by remember { mutableStateOf("0.002") }
+    var entryAmount by remember { mutableStateOf("0.002") }\n    var entryMessage by remember { mutableStateOf<String?>(null) }\n    
     LazyColumn(contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
         item { Section("Market Scanner",if(liveTokens.isNotEmpty())"LIVE DATA" else "SOLANA MARKET") }
         item { Text("Direct market-data connection · Android only · no backend server",color=Muted,fontSize=10.sp) }
@@ -240,10 +228,10 @@ private fun Scanner(onScan:()->Unit,scanCount:Int,onResults:(List<Token>)->Unit,
             Column(Modifier.fillMaxWidth().background(Panel,RoundedCornerShape(15.dp)).border(1.dp,PanelBorder,RoundedCornerShape(15.dp)).padding(12.dp)) {
                 TokenCard(token)
                 val amount=entryAmount.toDoubleOrNull()?:0.0
-                Button(onClick={onPaperEntry(token,amount)},enabled=token.tokenAddress.isNotBlank()&&token.priceUsd>0&&token.score>=78&&token.signal.contains("RISK OBSERVATION")&&!token.signal.contains("REJECT")&&amount in 0.000001..0.01) {
+                Button(onClick={onPaperEntry(token,amount).onSuccess{entryMessage="Paper position opened: "+token.symbol}.onFailure{entryMessage=it.message}},enabled=paperEnabled&&token.tokenAddress.isNotBlank()&&token.priceUsd>0&&token.score>=78&&token.signal.contains("RISK OBSERVATION")&&!token.signal.contains("REJECT")&&amount in 0.000001..0.01) {
                     Icon(Icons.Default.Add,contentDescription=null);Spacer(Modifier.width(4.dp));Text("Open Paper Position")
                 }
-                if(token.score<78)Text("Entry disabled: score below threshold 78",color=Muted,fontSize=9.sp)
+                if(entryMessage!=null)Text(entryMessage!!,color=if(entryMessage!!.startsWith("Paper position opened"))Green else Red,fontSize=10.sp)\n                if(token.score<78)Text("Entry disabled: score below threshold 78",color=Muted,fontSize=9.sp)\n                if(!paperEnabled)Text("Paper mode is disabled in Settings",color=Muted,fontSize=9.sp)
             }
         }
         item { SafetyCard() }
