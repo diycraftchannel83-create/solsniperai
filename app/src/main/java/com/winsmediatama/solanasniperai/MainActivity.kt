@@ -1,7 +1,7 @@
 package com.winsmediatama.solanasniperai
 
 import android.os.Bundle
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalContext\nimport androidx.lifecycle.Lifecycle\nimport androidx.lifecycle.repeatOnLifecycle\nimport androidx.lifecycle.compose.LocalLifecycleOwner\nimport kotlinx.coroutines.delay\nimport kotlinx.coroutines.isActive
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.BorderStroke
@@ -68,6 +68,28 @@ private fun SniperRoot() {
     val localPositions=remember(refreshLocal) { paperEngine.positions() }
     val journal=remember(refreshLocal) { paperEngine.journalEvents() }
     val stats=remember(refreshLocal) { paperEngine.stats() }
+    val lifecycleOwner=LocalLifecycleOwner.current
+    LaunchedEffect(botRunning,lifecycleOwner) {
+        if(botRunning) lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while(isActive) {
+                val result=MarketApi.scanSolanaAwait()
+                result.onSuccess { candidates ->
+                    scanTokens=candidates
+                    scanCount++
+                    val eligible=candidates.filter { it.score>=78 && it.signal.contains("RISK OBSERVATION") && !it.signal.contains("REJECT") && it.tokenAddress.isNotBlank() && it.priceUsd>0 }
+                    var open=paperEngine.positions("OPEN")
+                    for(token in eligible) {
+                        if(open.size>=3) break
+                        if(open.any{it.tokenAddress.equals(token.tokenAddress,true)})continue
+                        val entry=paperEngine.openPosition(token.tokenAddress,token.symbol,token.name,0.002,token.priceUsd)
+                        if(entry.isSuccess)open=paperEngine.positions("OPEN")
+                    }
+                    refreshLocal++
+                }
+                delay(30_000)
+            }
+        }
+    }
     MaterialTheme(colorScheme = darkColorScheme(background=Night,surface=Panel,primary=Violet,secondary=Cyan)) {
         Scaffold(
             containerColor=Night,
