@@ -39,7 +39,7 @@ class MainActivity : ComponentActivity() {
 }
 
 private enum class Screen { Dashboard, Scanner, Signals, Positions, Journal, Settings }
-private data class Token(val symbol:String,val name:String,val score:Int,val price:String,val move:String,val liquidity:String,val volume:String,val signal:String)
+data class Token(val symbol:String,val name:String,val score:Int,val price:String,val move:String,val liquidity:String,val volume:String,val signal:String)
 private data class Position(val symbol:String,val entry:String,val current:String,val pnl:String,val amount:String)
 
 private val demoTokens = listOf(
