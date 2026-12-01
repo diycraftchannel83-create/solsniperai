@@ -19,70 +19,89 @@ object MarketApi {
 
     fun scanSolana(callback: (Result<List<Token>>) -> Unit) {
         Thread {
-            var connection: HttpURLConnection? = null
             try {
-                val query = URLEncoder.encode("SOL", "UTF-8")
-                val url = URL("https://api.dexscreener.com/latest/dex/search/?q=$query")
-                connection = (url.openConnection() as HttpURLConnection).apply {
-                    requestMethod = "GET"
-                    connectTimeout = 10000
-                    readTimeout = 15000
-                    setRequestProperty("Accept", "application/json")
-                    setRequestProperty("User-Agent", "SolanaSniperAI-Android")
-                }
-                val code = connection.responseCode
-                if (code !in 200..299) throw IllegalStateException("Market API HTTP $code")
-                val payload = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
-                val pairs = payload.optJSONArray("pairs")
-                val candidates = mutableListOf<Token>()
-                if (pairs != null) {
-                    for (index in 0 until pairs.length()) {
-                        val pair = pairs.optJSONObject(index) ?: continue
-                        if (!pair.optString("chainId").equals("solana", ignoreCase = true)) continue
-                        val base = pair.optJSONObject("baseToken") ?: continue
-                        val liquidity = pair.optJSONObject("liquidity")?.optDouble("usd", 0.0) ?: 0.0
-                        val volume = pair.optJSONObject("volume")?.optDouble("h24", 0.0) ?: 0.0
-                        val change = pair.optJSONObject("priceChange")?.optDouble("h1", 0.0) ?: 0.0
-                        val change5m = pair.optJSONObject("priceChange")?.optDouble("m5", 0.0) ?: 0.0
-                        val txns = pair.optJSONObject("txns")?.optJSONObject("h1")
-                        val buys = txns?.optInt("buys", 0) ?: 0
-                        val sells = txns?.optInt("sells", 0) ?: 0
-                        val score = scorePair(liquidity, volume, change, change5m, buys, sells)
-                        val createdAt = pair.optLong("pairCreatedAt", 0L)
-                        val pairAgeMinutes = if(createdAt>0) ((System.currentTimeMillis()-createdAt)/60000).coerceAtLeast(0) else -1
-                        val risk = riskLabel(liquidity, change, change5m, buys, sells, pairAgeMinutes)
-                        val status = when {
-                            liquidity < 5000 -> "REJECT · LOW LIQUIDITY"
-                            risk == "HIGH" -> "RISK HIGH · WATCH"
-                            score >= 78 -> "HIGH SCORE · PAPER WATCH"
-                            else -> "WATCH"
-                        }
-                        candidates.add(Token(
-                            symbol = base.optString("symbol", "TOKEN").ifBlank { "TOKEN" },
-                            name = base.optString("name", "Unknown token").ifBlank { "Unknown token" },
-                            score = score,
-                            price = formatPrice(pair.optString("priceUsd", "0")),
-                            move = signedPercent(change),
-                            liquidity = formatUsd(liquidity),
-                            volume = formatUsd(volume),
-                            signal = "$status · RISK $risk · PAIR ${if(pairAgeMinutes>=0) pairAgeMinutes.toString()+"m" else "AGE UNKNOWN"}",
-                            tokenAddress = base.optString("address", ""),
-                            priceUsd = pair.optString("priceUsd", "0").toDoubleOrNull() ?: 0.0,
-                            pairAddress = pair.optString("pairAddress", "")
-                        ))
+                val discovery=fetchLatestSolanaPairs()
+                val pairs=discovery.first
+                val profileAddresses=discovery.second
+                val candidates=mutableListOf<Token>()
+                for(index in 0 until pairs.length()) {
+                    val pair=pairs.optJSONObject(index)?:continue
+                    if(!pair.optString("chainId").equals("solana",ignoreCase=true))continue
+                    val base=pair.optJSONObject("baseToken")?:continue
+                    val tokenAddress=base.optString("address","")
+                    if(profileAddresses!=null && !profileAddresses.contains(tokenAddress))continue
+                    val liquidity=pair.optJSONObject("liquidity")?.optDouble("usd",0.0)?:0.0
+                    val volume=pair.optJSONObject("volume")?.optDouble("h24",0.0)?:0.0
+                    val change=pair.optJSONObject("priceChange")?.optDouble("h1",0.0)?:0.0
+                    val change5m=pair.optJSONObject("priceChange")?.optDouble("m5",0.0)?:0.0
+                    val txns=pair.optJSONObject("txns")?.optJSONObject("h1")
+                    val buys=txns?.optInt("buys",0)?:0
+                    val sells=txns?.optInt("sells",0)?:0
+                    val score=scorePair(liquidity,volume,change,change5m,buys,sells)
+                    val createdAt=pair.optLong("pairCreatedAt",0L)
+                    val pairAgeMinutes=if(createdAt>0)((System.currentTimeMillis()-createdAt)/60000).coerceAtLeast(0) else -1
+                    val risk=riskLabel(liquidity,change,change5m,buys,sells,pairAgeMinutes)
+                    val status=when {
+                        liquidity<5000 -> "REJECT · LOW LIQUIDITY"
+                        risk=="HIGH" -> "RISK HIGH · WATCH"
+                        score>=78 -> "HIGH SCORE · PAPER WATCH"
+                        else -> "WATCH"
                     }
+                    candidates.add(Token(
+                        symbol=base.optString("symbol","TOKEN").ifBlank{"TOKEN"},
+                        name=base.optString("name","Unknown token").ifBlank{"Unknown token"},
+                        score=score,
+                        price=formatPrice(pair.optString("priceUsd","0")),
+                        move=signedPercent(change),
+                        liquidity=formatUsd(liquidity),
+                        volume=formatUsd(volume),
+                        signal="$status · RISK $risk · PAIR "+(if(pairAgeMinutes>=0)pairAgeMinutes.toString()+"m" else "AGE UNKNOWN"),
+                        tokenAddress=tokenAddress,
+                        priceUsd=pair.optString("priceUsd","0").toDoubleOrNull()?:0.0,
+                        pairAddress=pair.optString("pairAddress","")
+                    ))
                 }
-                val sorted = candidates
-                    .sortedByDescending { it.score }
-                    .distinctBy { it.symbol + it.name }
-                    .take(30)
-                mainHandler.post { callback(Result.success(sorted)) }
-            } catch (error: Exception) {
-                mainHandler.post { callback(Result.failure(error)) }
-            } finally {
-                connection?.disconnect()
-            }
+                val sorted=candidates.sortedByDescending{it.score}.distinctBy{it.tokenAddress.ifBlank{it.symbol+it.name}}.take(30)
+                mainHandler.post{callback(Result.success(sorted))}
+            }catch(error:Exception){mainHandler.post{callback(Result.failure(error))}}
         }.start()
+    }
+
+    private fun fetchLatestSolanaPairs():Pair<org.json.JSONArray,Set<String>?> {
+        try {
+            val profiles=org.json.JSONArray(fetchText("https://api.dexscreener.com/token-profiles/latest/v1"))
+            val addresses=mutableListOf<String>()
+            for(i in 0 until profiles.length()) {
+                val profile=profiles.optJSONObject(i)?:continue
+                if(profile.optString("chainId").equals("solana",true)) {
+                    val address=profile.optString("tokenAddress","")
+                    if(address.isNotBlank()&&!addresses.contains(address))addresses.add(address)
+                }
+            }
+            val limited=addresses.take(30)
+            if(limited.isNotEmpty()) {
+                val pairs=org.json.JSONArray(fetchText("https://api.dexscreener.com/tokens/v1/solana/"+limited.joinToString(",")))
+                return pairs to limited.toSet()
+            }
+        }catch(_:Exception) {
+            // If latest-profile discovery is unavailable, fall back to pair search.
+        }
+        val fallback=JSONObject(fetchText("https://api.dexscreener.com/latest/dex/search/?q="+URLEncoder.encode("SOL","UTF-8")))
+        return (fallback.optJSONArray("pairs")?:org.json.JSONArray()) to null
+    }
+
+    private fun fetchText(url:String):String {
+        val connection=(URL(url).openConnection() as HttpURLConnection)
+        try {
+            connection.connectTimeout=10000
+            connection.readTimeout=15000
+            connection.requestMethod="GET"
+            connection.setRequestProperty("Accept","application/json")
+            connection.setRequestProperty("User-Agent","SolanaSniperAI-Android")
+            val code=connection.responseCode
+            if(code !in 200..299)throw IllegalStateException("Market API HTTP "+code)
+            return connection.inputStream.bufferedReader().use{it.readText()}
+        }finally{connection.disconnect()}
     }
 
     suspend fun scanSolanaAwait():Result<List<Token>> = suspendCancellableCoroutine { continuation ->
