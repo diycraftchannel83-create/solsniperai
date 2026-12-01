@@ -1,6 +1,7 @@
 package com.winsmediatama.solanasniperai
 
-import android.os.Bundle\nimport androidx.compose.ui.platform.LocalContext
+import android.os.Bundle
+import androidx.compose.ui.platform.LocalContext
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.BorderStroke
@@ -114,26 +115,26 @@ private fun Header(running:Boolean,paper:Boolean,onSettings:()->Unit) {
 }
 
 @Composable
-private fun Dashboard(running:Boolean,paper:Boolean,scanCount:Int,onToggle:(Boolean)->Unit,onScan:()->Unit,onNavigate:(Screen)->Unit) {
+private fun Dashboard(running:Boolean,paper:Boolean,scanCount:Int,candidates:List<Token>,positions:List<PaperPosition>,openCount:Int,realizedPnl:Double,onToggle:(Boolean)->Unit,onScan:()->Unit,onNavigate:(Screen)->Unit) {
+    val open=positions.filter{it.status=="OPEN"}
+    val totalUnrealized=open.sumOf{it.unrealizedPnlSol}
     LazyColumn(contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
         item { Hero() }
-        item {
-            Row(horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-                Metric("PAPER BALANCE","0.01000","SOL",Modifier.weight(1f),Cyan)
-                Metric("SIMULATED PNL","+0.00000","SOL",Modifier.weight(1f),Green)
-            }
-        }
-        item {
-            Row(horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-                Metric("OPEN POSITIONS","2","sample / max 3",Modifier.weight(1f),Violet)
-                Metric("WIN RATE","—","not yet measured",Modifier.weight(1f),Green)
-            }
-        }
+        item { Row(horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+            Metric("PAPER BALANCE","0.01000","SOL · virtual starting balance",Modifier.weight(1f),Cyan)
+            Metric("TOTAL SIM PNL",String.format(java.util.Locale.US,"%+.5f",realizedPnl+totalUnrealized),"SOL · realized + unrealized",Modifier.weight(1f),if(realizedPnl+totalUnrealized>=0)Green else Red)
+        } }
+        item { Row(horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+            Metric("OPEN POSITIONS",openCount.toString(),"max 3",Modifier.weight(1f),Violet)
+            Metric("SCAN COUNT",scanCount.toString(),"manual scans",Modifier.weight(1f),Cyan)
+        } }
         item { BotControls(running,onToggle,onScan,scanCount) }
-        item { Section("Top candidates","DEMO") }
-        items(demoTokens.take(3)) { TokenCard(it) }
-        item { Section("Paper positions","SAMPLE") }
-        items(demoPositions) { PositionCard(it) }
+        item { Section("Top market candidates","LIVE DATA") }
+        if(candidates.isEmpty()) item { Text("No market candidates yet. Run Scanner to fetch live market data.",color=Muted,fontSize=11.sp) }
+        items(candidates.take(3)) { TokenCard(it) }
+        item { Section("Open paper positions","LOCAL DATABASE") }
+        if(open.isEmpty()) item { Text("No open positions. Entry is available from qualifying scanner candidates.",color=Muted,fontSize=11.sp) }
+        items(open.take(3)) { PaperPositionCard(it) }
         item { SafetyCard() }
     }
 }
@@ -176,63 +177,87 @@ private fun BotControls(running:Boolean,onToggle:(Boolean)->Unit,onScan:()->Unit
 }
 
 @Composable
-private fun Scanner(onScan:()->Unit,scanCount:Int) {
+private fun Scanner(onScan:()->Unit,scanCount:Int,onResults:(List<Token>)->Unit,onPaperEntry:(Token,Double)->Unit) {
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var liveTokens by remember { mutableStateOf<List<Token>>(emptyList()) }
     var scannedAt by remember { mutableStateOf<String?>(null) }
+    var entryAmount by remember { mutableStateOf("0.002") }
     LazyColumn(contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
         item { Section("Market Scanner",if(liveTokens.isNotEmpty())"LIVE DATA" else "SOLANA MARKET") }
         item { Text("Direct market-data connection · Android only · no backend server",color=Muted,fontSize=10.sp) }
         item {
-            Button(onClick={
-                loading=true;error=null;onScan()
-                MarketApi.scanSolana { result ->
-                    loading=false
-                    result.onSuccess { liveTokens=it;scannedAt=java.text.SimpleDateFormat("HH:mm:ss",java.util.Locale.getDefault()).format(java.util.Date()) }
-                    result.onFailure { error=it.message ?: "Market scan failed" }
-                }
-            },enabled=!loading) {
-                Icon(Icons.Default.Refresh,contentDescription=null);Spacer(Modifier.width(5.dp))
-                Text(if(loading)"Scanning..." else "Scan Solana market")
-            }
+            Button(onClick={loading=true;error=null;onScan();MarketApi.scanSolana { result ->
+                loading=false
+                result.onSuccess { liveTokens=it;onResults(it);scannedAt=java.text.SimpleDateFormat("HH:mm:ss",java.util.Locale.getDefault()).format(java.util.Date()) }
+                result.onFailure { error=it.message ?: "Market scan failed" }
+            }},enabled=!loading) { Icon(Icons.Default.Refresh,contentDescription=null);Spacer(Modifier.width(5.dp));Text(if(loading)"Scanning..." else "Scan Solana market") }
         }
         item { Text(if(scannedAt!=null)"Last scan: $scannedAt · scan #$scanCount" else "Tap Scan to fetch live Solana market data.",color=Muted,fontSize=10.sp) }
-        if(error!=null) item { Text("Scan error: $error",color=Red,fontSize=11.sp) }
-        if(liveTokens.isEmpty() && !loading && error==null) item { Text("No candidates loaded yet.",color=Muted,fontSize=11.sp) }
-        items(liveTokens) { token -> TokenCard(token) }
+        if(error!=null)item{Text("Scan error: $error",color=Red,fontSize=11.sp)}
+        item {
+            Column(Modifier.fillMaxWidth().background(Panel,RoundedCornerShape(12.dp)).padding(12.dp)) {
+                Text("PAPER ENTRY SIZE (SOL)",color=Muted,fontSize=10.sp)
+                OutlinedTextField(value=entryAmount,onValueChange={entryAmount=it},singleLine=true,modifier=Modifier.fillMaxWidth(),label={Text("Amount · max 0.01 SOL")})
+            }
+        }
+        if(liveTokens.isEmpty()&&!loading&&error==null)item{Text("No candidates loaded yet.",color=Muted,fontSize=11.sp)}
+        items(liveTokens) { token ->
+            Column(Modifier.fillMaxWidth().background(Panel,RoundedCornerShape(15.dp)).border(1.dp,PanelBorder,RoundedCornerShape(15.dp)).padding(12.dp)) {
+                TokenCard(token)
+                val amount=entryAmount.toDoubleOrNull()?:0.0
+                Button(onClick={onPaperEntry(token,amount)},enabled=token.tokenAddress.isNotBlank()&&token.priceUsd>0&&token.score>=78&&amount in 0.000001..0.01) {
+                    Icon(Icons.Default.Add,contentDescription=null);Spacer(Modifier.width(4.dp));Text("Open Paper Position")
+                }
+                if(token.score<78)Text("Entry disabled: score below threshold 78",color=Muted,fontSize=9.sp)
+            }
+        }
         item { SafetyCard() }
     }
 }
 
 @Composable
-private fun Signals() {
+private fun Signals(tokens:List<Token>) {
+    val high=tokens.filter{it.score>=78&&it.signal.contains("RISK OBSERVATION")}
     LazyColumn(contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
-        item { Section("Signal Center","DEMO") }
-        item { Text("Signals are mock examples and not real-time trading advice.",color=Muted,fontSize=11.sp) }
-        items(demoTokens.filter{it.score>=78}) { TokenCard(it) }
+        item { Section("Signal Center","LIVE SCAN") }
+        item { Text("Signals are generated from the latest scan only. Preliminary scoring is not a token-security audit or trading recommendation.",color=Muted,fontSize=11.sp) }
+        if(tokens.isEmpty())item{Text("No scan data. Run Scanner first.",color=Muted,fontSize=11.sp)}
+        else if(high.isEmpty())item{Text("No candidates currently meet score ≥78 and observation-risk filter.",color=Muted,fontSize=11.sp)}
+        items(high){TokenCard(it)}
     }
 }
 
 @Composable
-private fun Positions() {
+private fun Positions(positions:List<PaperPosition>,onRefresh:()->Unit,onClose:(PaperPosition,Double,String)->Unit) {
+    var confirmClose by remember { mutableStateOf<PaperPosition?>(null) }
     LazyColumn(contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
-        item { Section("Paper Positions","LOCAL DEMO") }
-        item { Text("Local paper-position engine is planned next. Current positions below are illustrative samples only.",color=Muted,fontSize=11.sp) }
-        items(demoPositions) { PositionCard(it) }
-        item { StaticSetting("Stop loss","-20% · sample") }
-        item { StaticSetting("Take profit 1","+75% · sample") }
-        item { StaticSetting("Take profit 2","+100% · sample") }
+        item { Section("Paper Positions","LOCAL DATABASE") }
+        item { Text("Positions persist on this device. Prices update when refreshed; automatic SL/TP monitor will be added in the next phase.",color=Muted,fontSize=11.sp) }
+        item { OutlinedButton(onClick=onRefresh){Icon(Icons.Default.Refresh,contentDescription=null);Spacer(Modifier.width(5.dp));Text("Refresh local positions")} }
+        val open=positions.filter{it.status=="OPEN"}
+        if(open.isEmpty())item{Text("No open paper positions.",color=Muted,fontSize=11.sp)}
+        items(open){position ->
+            PaperPositionCard(position)
+            Button(onClick={confirmClose=position},colors=ButtonDefaults.buttonColors(containerColor=Red,contentColor=Night)){Text("Close position (manual)")}
+        }
+        item { Section("Closed positions","HISTORY") }
+        items(positions.filter{it.status=="CLOSED"}){PaperPositionCard(it)}
         item { SafetyCard() }
     }
+    val selected=confirmClose
+    if(selected!=null) AlertDialog(onDismissRequest={confirmClose=null},title={Text("Close paper position?")},text={Text("Simulate exit at the latest stored price "+selected.currentPrice+".")},confirmButton={TextButton(onClick={onClose(selected,selected.currentPrice,"MANUAL");confirmClose=null}){Text("Confirm close")}},dismissButton={TextButton(onClick={confirmClose=null}){Text("Cancel")}})
 }
 
 @Composable
-private fun Journal() {
-    val records=listOf("Scanner demo initialized","MOON paper-entry sample","NOVA paper-entry sample","Risk policy sample loaded")
+private fun Journal(events:List<JournalEvent>) {
     LazyColumn(contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
-        item { Section("Trade Journal","DEMO LOG") }
-        items(records) { JournalRow(it,"SAMPLE · DEMO") }
+        item { Section("Trade Journal","LOCAL HISTORY") }
+        item { Text("Entries, exits, and risk events are stored in the on-device SQLite database.",color=Muted,fontSize=11.sp) }
+        if(events.isEmpty())item{Text("Journal is empty. Paper entries and exits will appear here.",color=Muted,fontSize=11.sp)}
+        items(events){event ->
+            JournalRow(event.symbol+" · "+event.event,event.details+" · "+java.text.SimpleDateFormat("yyyy-MM-dd HH:mm",java.util.Locale.getDefault()).format(java.util.Date(event.timestamp)))
+        }
     }
 }
 
