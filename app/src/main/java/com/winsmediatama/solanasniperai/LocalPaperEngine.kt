@@ -8,7 +8,7 @@ import java.util.Calendar
 import java.util.UUID
 
 data class PaperPosition(
-    val id:String,val tokenAddress:String,val symbol:String,val name:String,val amountSol:Double,val entryPrice:Double,val currentPrice:Double,
+    val id:String,val tokenAddress:String,val symbol:String,val name:String,val amountSol:Double,val tokenAmount:Double,val solUsdAtEntry:Double,val entryPrice:Double,val currentPrice:Double,
     val stopLossPercent:Double,val takeProfit1Percent:Double,val takeProfit2Percent:Double,val status:String,val createdAt:Long,
     val closedAt:Long?,val exitPrice:Double?,val realizedPnlSol:Double,val tp1Hit:Boolean,val partialPnlSol:Double,val trailingHighPrice:Double
 ) {
@@ -25,7 +25,7 @@ class LocalPaperEngine(context:Context) {
         return cursor.use{c->buildList{while(c.moveToNext())add(c.toPosition())}}
     }
     @Synchronized
-    fun openPosition(tokenAddress:String,symbol:String,name:String,amountSol:Double,price:Double,maxPositions:Int=3,slPercent:Double=-20.0,tp1Percent:Double=75.0,tp2Percent:Double=100.0):Result<PaperPosition>{
+    fun openPosition(tokenAddress:String,symbol:String,name:String,amountSol:Double,price:Double,maxPositions:Int=3,slPercent:Double=-20.0,tp1Percent:Double=75.0,tp2Percent:Double=100.0,solUsdPrice:Double=0.0):Result<PaperPosition>{
         if(tokenAddress.isBlank())return Result.failure(IllegalArgumentException("Token address missing"))
         if(amountSol<=0||!amountSol.isFinite())return Result.failure(IllegalArgumentException("Position size must be greater than zero"))
         if(price<=0||!price.isFinite())return Result.failure(IllegalArgumentException("Invalid entry price"))
@@ -40,7 +40,7 @@ class LocalPaperEngine(context:Context) {
         if(open.any{it.tokenAddress.equals(tokenAddress,true)})return Result.failure(IllegalStateException("Token already has an open position"))
         val id=UUID.randomUUID().toString();val now=System.currentTimeMillis()
         val values=ContentValues().apply{
-            put("id",id);put("token_address",tokenAddress);put("symbol",symbol);put("name",name);put("amount_sol",amountSol);put("entry_price",price);put("current_price",price)
+            put("id",id);put("token_address",tokenAddress);put("symbol",symbol);put("name",name);put("amount_sol",amountSol);put("token_amount",if(solUsdPrice>0)amountSol*solUsdPrice/price else 0.0);put("sol_usd_entry",solUsdPrice);put("entry_price",price);put("current_price",price)
             put("sl_percent",slPercent);put("tp1_percent",tp1Percent);put("tp2_percent",tp2Percent);put("status","OPEN");put("created_at",now);putNull("closed_at");putNull("exit_price")
             put("realized_pnl_sol",0.0);put("tp1_hit",0);put("partial_pnl_sol",0.0);put("trailing_high_price",price)
         }
@@ -149,14 +149,14 @@ class LocalPaperEngine(context:Context) {
         val values=ContentValues().apply{put("id",UUID.randomUUID().toString());put("position_id",positionId);put("symbol",symbol);put("event",event);put("details",details);put("timestamp",System.currentTimeMillis())}
         db.writableDatabase.insert("journal",null,values)
     }
-    private fun android.database.Cursor.toPosition()=PaperPosition(getString(0),getString(1),getString(2),getString(3),getDouble(4),getDouble(5),getDouble(6),getDouble(7),getDouble(8),getDouble(9),getString(10),getLong(11),getLongOrNull(12),getDoubleOrNull(13),getDouble(14),getInt(15)==1,getDouble(16),getDouble(17))
+    private fun android.database.Cursor.toPosition()=PaperPosition(getString(0),getString(1),getString(2),getString(3),getDouble(4),getDouble(5),getDouble(6),getDouble(7),getDouble(8),getDouble(9),getDouble(10),getDouble(11),getString(12),getLong(13),getLongOrNull(14),getDoubleOrNull(15),getDouble(16),getInt(17)==1,getDouble(18),getDouble(19))
     private fun android.database.Cursor.getStringOrNull(i:Int):String?=if(isNull(i))null else getString(i)
     private fun android.database.Cursor.getLongOrNull(i:Int):Long?=if(isNull(i))null else getLong(i)
     private fun android.database.Cursor.getDoubleOrNull(i:Int):Double?=if(isNull(i))null else getDouble(i)
 }
-private class PaperDb(context:Context):SQLiteOpenHelper(context,"solsniper_local.db",null,4){
+private class PaperDb(context:Context):SQLiteOpenHelper(context,"solsniper_local.db",null,5){
     override fun onCreate(db:SQLiteDatabase){
-        db.execSQL("CREATE TABLE positions(id TEXT PRIMARY KEY,token_address TEXT NOT NULL,symbol TEXT NOT NULL,name TEXT NOT NULL,amount_sol REAL NOT NULL,entry_price REAL NOT NULL,current_price REAL NOT NULL,sl_percent REAL NOT NULL,tp1_percent REAL NOT NULL,tp2_percent REAL NOT NULL,status TEXT NOT NULL,created_at INTEGER NOT NULL,closed_at INTEGER,exit_price REAL,realized_pnl_sol REAL NOT NULL,tp1_hit INTEGER NOT NULL DEFAULT 0,partial_pnl_sol REAL NOT NULL DEFAULT 0,trailing_high_price REAL NOT NULL DEFAULT 0)")
+        db.execSQL("CREATE TABLE positions(id TEXT PRIMARY KEY,token_address TEXT NOT NULL,symbol TEXT NOT NULL,name TEXT NOT NULL,amount_sol REAL NOT NULL,token_amount REAL NOT NULL DEFAULT 0,sol_usd_entry REAL NOT NULL DEFAULT 0,entry_price REAL NOT NULL,current_price REAL NOT NULL,sl_percent REAL NOT NULL,tp1_percent REAL NOT NULL,tp2_percent REAL NOT NULL,status TEXT NOT NULL,created_at INTEGER NOT NULL,closed_at INTEGER,exit_price REAL,realized_pnl_sol REAL NOT NULL,tp1_hit INTEGER NOT NULL DEFAULT 0,partial_pnl_sol REAL NOT NULL DEFAULT 0,trailing_high_price REAL NOT NULL DEFAULT 0)")
         db.execSQL("CREATE TABLE journal(id TEXT PRIMARY KEY,position_id TEXT,symbol TEXT NOT NULL,event TEXT NOT NULL,details TEXT NOT NULL,timestamp INTEGER NOT NULL)")
         db.execSQL("CREATE TABLE wallet(id INTEGER PRIMARY KEY CHECK(id=1),initial_balance REAL NOT NULL,cash_balance REAL NOT NULL)")
         db.execSQL("INSERT INTO wallet(id,initial_balance,cash_balance) VALUES(1,0.01,0.01)")
@@ -164,6 +164,7 @@ private class PaperDb(context:Context):SQLiteOpenHelper(context,"solsniper_local
     }
     override fun onUpgrade(db:SQLiteDatabase,oldVersion:Int,newVersion:Int){if(oldVersion<2){db.execSQL("ALTER TABLE positions ADD COLUMN tp1_hit INTEGER NOT NULL DEFAULT 0");db.execSQL("ALTER TABLE positions ADD COLUMN partial_pnl_sol REAL NOT NULL DEFAULT 0")}
         if(oldVersion<3){db.execSQL("ALTER TABLE positions ADD COLUMN trailing_high_price REAL NOT NULL DEFAULT 0");db.execSQL("UPDATE positions SET trailing_high_price=current_price")}
+        if(oldVersion<5){db.execSQL("ALTER TABLE positions ADD COLUMN token_amount REAL NOT NULL DEFAULT 0");db.execSQL("ALTER TABLE positions ADD COLUMN sol_usd_entry REAL NOT NULL DEFAULT 0")}
         if(oldVersion<4){
             db.execSQL("CREATE TABLE wallet(id INTEGER PRIMARY KEY CHECK(id=1),initial_balance REAL NOT NULL,cash_balance REAL NOT NULL)")
             db.execSQL("INSERT INTO wallet(id,initial_balance,cash_balance) VALUES(1,0.01,0.01)")
