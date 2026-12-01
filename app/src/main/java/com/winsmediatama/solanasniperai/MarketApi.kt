@@ -48,7 +48,7 @@ object MarketApi {
                         val buys = txns?.optInt("buys", 0) ?: 0
                         val sells = txns?.optInt("sells", 0) ?: 0
                         val score = scorePair(liquidity, volume, change, change5m, buys, sells)
-                        val risk = riskLabel(liquidity, change, change5m, buys, sells)
+                        val createdAt = pair.optLong("pairCreatedAt", 0L)\n                        val pairAgeMinutes = if(createdAt>0) ((System.currentTimeMillis()-createdAt)/60000).coerceAtLeast(0) else -1\n                        val risk = riskLabel(liquidity, change, change5m, buys, sells, pairAgeMinutes)
                         val status = when {
                             liquidity < 5000 -> "REJECT · LOW LIQUIDITY"
                             risk == "HIGH" -> "RISK HIGH · WATCH"
@@ -63,7 +63,7 @@ object MarketApi {
                             move = signedPercent(change),
                             liquidity = formatUsd(liquidity),
                             volume = formatUsd(volume),
-                            signal = "$status · RISK $risk",
+                            signal = "$status · RISK $risk · PAIR ${if(pairAgeMinutes>=0) pairAgeMinutes.toString()+\"m\" else \"AGE UNKNOWN\"}",
                             tokenAddress = base.optString("address", ""),
                             priceUsd = pair.optString("priceUsd", "0").toDoubleOrNull() ?: 0.0,
                             pairAddress = pair.optString("pairAddress", "")
@@ -152,10 +152,10 @@ object MarketApi {
         return score.coerceIn(0, 100)
     }
 
-    private fun riskLabel(liquidity: Double, change1h: Double, change5m: Double, buys: Int, sells: Int): String {
+    private fun riskLabel(liquidity: Double, change1h: Double, change5m: Double, buys: Int, sells: Int, pairAgeMinutes:Int): String {
         var points = 0
         if (liquidity < 5000) points += 35 else if (liquidity < 15000) points += 20 else if (liquidity < 50000) points += 8
-        if (change1h > 50) points += 15
+        if (pairAgeMinutes < 0) points += 20\n        else if (pairAgeMinutes < 5) points += 35\n        else if (pairAgeMinutes < 30) points += 20\n        else if (pairAgeMinutes < 60) points += 8\n        if (buys+sells < 10) points += 20\n        else if (sells > buys) points += 10\n        if (change1h > 50) points += 15
         if (change5m > 20) points += 15
         if (buys + sells >= 10 && sells == 0) points += 10
         else if (buys + sells >= 10 && buys > sells * 5) points += 8
