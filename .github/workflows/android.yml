@@ -1,5 +1,7 @@
 name: Android Build
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       final_build:
@@ -9,7 +11,7 @@ on:
         default: false
 jobs:
   build:
-    if: ${{ inputs.final_build }}
+    if: ${{ github.event_name == 'push' || inputs.final_build }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
