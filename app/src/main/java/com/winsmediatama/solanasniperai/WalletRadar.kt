@@ -63,7 +63,7 @@ internal fun WalletRadar(context:Context) {
         item {
             Column(Modifier.fillMaxWidth().background(WalletPanel,RoundedCornerShape(15.dp)).padding(13.dp)) {
                 Text("ADD WALLET TO WATCHLIST",color=WalletText,fontWeight=FontWeight.Bold,fontSize=12.sp)
-                OutlinedTextField(address,value={address=it},label={Text("Wallet address")},singleLine=true,modifier=Modifier.fillMaxWidth())
+                OutlinedTextField(value=address,onValueChange={address=it},label={Text("Wallet address")},singleLine=true,modifier=Modifier.fillMaxWidth())
                 Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(winRate,{winRate=it},label={Text("Win rate %")},singleLine=true,modifier=Modifier.weight(1f))
                     OutlinedTextField(pnl,{pnl=it},label={Text("PnL %")},singleLine=true,modifier=Modifier.weight(1f))
