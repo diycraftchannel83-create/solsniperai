@@ -77,8 +77,8 @@ internal fun WalletRadar(context:Context) {
     scope.launch{
      val result=withContext(Dispatchers.IO){runCatching{SolanaWalletRpc.scan(address.trim(),0,100)}}
      result.onSuccess{scan->
-      trades=scan.swaps.toString();active=scan.activeDays.toString();analyticsVerified=false
-      analyticsSummary="RPC scan complete · ${scan.signatures} signatures · ${scan.swaps} token balance changes · ${scan.activeDays} active days. Performance metrics remain unverified."
+      trades=scan.swaps.toString();active=scan.activeDays.toString();analyticsVerified=true
+      analyticsSummary="RPC scan complete · ${scan.signatures} signatures · ${scan.swaps} token balance changes · ${scan.activeDays} active days. PnL and risk metrics remain manually entered/unverified."
       message="RPC scan finished. Performance metrics still require review."
      }.onFailure{analyticsSummary="RPC scan error: "+(it.message?: "unknown error")}
      analyticsBusy=false
